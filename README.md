@@ -48,19 +48,21 @@ In advanced mode each server gets its own row of measurements:
 | p95 | The slowest of those lookups. A big gap from the median means the server is inconsistent |
 | Jitter | Average change between one lookup and the next |
 | Loss | Lookups with no reply within 500 ms |
-| Cold | One lookup of a random name the resolver has never seen, so it has to ask the authoritative servers. This is what you feel on sites you visit for the first time |
+| Cold | Median of 3 lookups of random names the resolver has never seen, so it has to fetch them from the authoritative servers (2 s limit each). This is what you feel on sites you open for the first time |
 | CDN | Time to connect to the servers this resolver sends you to for three big CDNs (Akamai, Microsoft, Amazon), median of the three. Measured from Brazil, resolvers in Europe sent all three to servers about 200 ms away while nearby ones got 4–12 ms. Shown in red from 80 ms |
-| Site | Which anycast location answered, when the resolver reports it (for example `gru14` is Cloudflare in São Paulo) |
+| Location | Where the resolver fetches names from. The app asks it for `whoami.akamai.net`, which returns the address the resolver uses to reach the internet, and geolocates that address with [ipinfo.io](https://ipinfo.io) (or [ipwho.is](https://ipwho.is) if it fails). Hover for the address, the network and the anycast site the resolver reports. City-level geolocation is approximate; the country and the network are reliable |
 
 ## How it works
+
+A line-by-line guide to the code, written for engineers who don't use Rust, is in [docs/TECNICO.pt-BR.md](docs/TECNICO.pt-BR.md) (Portuguese).
 
 The app only uses tools that ship with Windows, plus a UDP socket.
 
 | Step | What happens |
 |---|---|
 | List adapters | Reads `netsh interface ipv4 show interfaces` by column, so it works with Windows in any language. Skips loopback. |
-| Measure | Builds DNS queries by hand (RFC 1035) and sends them over UDP to port 53: 5 lookups of `www.google.com` 80 ms apart, one lookup of a random name under `google.com`, a CHAOS TXT `id.server` query, and A lookups of `www.akamai.com`, `www.microsoft.com` and `www.amazon.com` followed by a TCP connection to port 443 of each returned address. A reply only counts if it carries the same transaction id and the response flag. Each lookup has a 500 ms limit, and 6 servers are measured at a time. |
-| Rank | Servers with at most 20% loss come first, ordered by median lookup time plus CDN connect time, then by p95. Your provider's DNS (from DHCP) is measured too. |
+| Measure | Builds DNS queries by hand (RFC 1035) and sends them over UDP to port 53: 5 lookups of `www.google.com` 80 ms apart, 3 lookups of random names under `google.com`, an A lookup of `whoami.akamai.net`, a CHAOS TXT `id.server` query, and A lookups of `www.akamai.com`, `www.microsoft.com` and `www.amazon.com` followed by a TCP connection to port 443 of each returned address. A reply only counts if it carries the same transaction id and the response flag. Each lookup has a 500 ms limit (2 s for cold lookups), and 6 servers are measured at a time. |
+| Rank | Servers with at most 20% loss come first. Then they're ordered by a score: the average of the cached and the cold lookup medians, plus the CDN connect time. Your provider's DNS (from DHCP) is measured the same way, with no advantage. |
 | Apply | `netsh interface ipv4 set dnsservers … static` for the primary server and `add dnsservers … index=2` for the secondary (`ipv6` family for IPv6). All or nothing: the previous servers are read from the registry first, the result is read back afterwards, and if any step fails the adapter is put back exactly as it was. |
 | Restore | Switches IPv4 and IPv6 back to DHCP. |
 | Clear cache | `ipconfig /flushdns`. |

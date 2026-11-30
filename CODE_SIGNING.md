@@ -28,7 +28,7 @@ This program will not transfer any information to other networked systems unless
 
 In practice that means:
 
-- **Find fastest** and the measurement columns send DNS queries (for `www.google.com`, a random name under `google.com`, and `id.server`) to the resolvers on screen, and only when you click it.
+- **Find fastest** sends DNS queries to the resolvers on screen (for `www.google.com`, random names under `google.com`, `whoami.akamai.net`, `id.server` and three CDN hostnames), opens a TCP connection to the CDN servers they return, and looks up where each resolver's outgoing address is with `ipinfo.io` (or `ipwho.is`). Those services see your IP address and the resolver addresses being looked up, nothing else. All of this happens only when you click it.
 - Applying a DNS server changes your network adapter's settings, which is the point of the app. From then on your computer sends its DNS lookups to the server you picked, under that operator's privacy policy.
 - If automatic updates are on (an option in setup and in the notification-area menu), the service asks `api.github.com` for this repository's latest release every six hours and downloads it from `github.com` when it's newer. **Check for updates** does the same once. Nothing else is sent.
 - There is no telemetry and no account.

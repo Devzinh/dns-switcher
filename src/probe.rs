@@ -12,7 +12,11 @@ const CDN_PORT: u16 = 443;
 const CDN_CONNECT_MS: u64 = 1000;
 const CDN_MISSING_PENALTY: u32 = 1000;
 pub const SAMPLES: usize = 5;
+pub const COLD_SAMPLES: usize = 3;
 pub const TIMEOUT_MS: u64 = 500;
+// A cold lookup walks the hierarchy from the root, so it legitimately takes longer.
+pub const COLD_TIMEOUT_MS: u64 = 2000;
+const WHOAMI_HOST: &str = "whoami.akamai.net";
 const GAP_MS: u64 = 80;
 
 const TYPE_A: u16 = 1;
@@ -23,8 +27,10 @@ const CLASS_CH: u16 = 3;
 #[derive(Clone, Debug, Default)]
 pub struct Probe {
     pub samples: Vec<Option<u32>>,
-    pub cold: Option<u32>,
+    pub cold: Vec<Option<u32>>,
     pub site: Option<String>,
+    pub egress: Option<Ipv4Addr>,
+    pub location: Option<crate::geo::Location>,
     pub cdn: Option<u32>,
     pub cdn_detail: Vec<(&'static str, Ipv4Addr, Option<u32>)>,
 }
@@ -37,12 +43,15 @@ impl Probe {
     }
 
     pub fn median(&self) -> Option<u32> {
-        let v = self.answered();
-        match v.len() {
-            0 => None,
-            n if n % 2 == 1 => Some(v[n / 2]),
-            n => Some((v[n / 2 - 1] + v[n / 2]) / 2),
-        }
+        median_of(&self.samples)
+    }
+
+    pub fn cold_median(&self) -> Option<u32> {
+        median_of(&self.cold)
+    }
+
+    pub fn place(&self) -> Option<String> {
+        self.location.as_ref().map(|l| l.short()).or_else(|| self.site.clone())
     }
 
     pub fn p95(&self) -> Option<u32> {
@@ -71,10 +80,26 @@ impl Probe {
         (lost * 100 / self.samples.len()) as u32
     }
 
+    pub fn score(&self, use_cdn: bool) -> Option<u32> {
+        let warm = self.median()?;
+        let cold = self.cold_median().unwrap_or(COLD_TIMEOUT_MS as u32);
+        let lookup = (warm + cold) / 2;
+        Some(if use_cdn { lookup + self.cdn.unwrap_or(CDN_MISSING_PENALTY) } else { lookup })
+    }
+
     pub fn rank_key(&self, use_cdn: bool) -> Option<(bool, u32, u32)> {
-        let m = self.median()?;
-        let score = if use_cdn { m + self.cdn.unwrap_or(CDN_MISSING_PENALTY) } else { m };
-        Some((self.loss_pct() > 20, score, self.p95().unwrap_or(m)))
+        let score = self.score(use_cdn)?;
+        Some((self.loss_pct() > 20, score, self.p95().unwrap_or(score)))
+    }
+}
+
+fn median_of(samples: &[Option<u32>]) -> Option<u32> {
+    let mut v: Vec<u32> = samples.iter().flatten().copied().collect();
+    v.sort_unstable();
+    match v.len() {
+        0 => None,
+        n if n % 2 == 1 => Some(v[n / 2]),
+        n => Some((v[n / 2 - 1] + v[n / 2]) / 2),
     }
 }
 
@@ -100,8 +125,14 @@ pub fn probe(server: &str) -> Probe {
         }
         samples.push(exchange(ip, WARM_DOMAIN, TYPE_A, CLASS_IN, timeout).map(|(ms, _)| ms));
     }
-    let cold_name = format!("{}.{}", random_label(), COLD_PARENT);
-    let cold = exchange(ip, &cold_name, TYPE_A, CLASS_IN, timeout).map(|(ms, _)| ms);
+    let cold: Vec<Option<u32>> = (0..COLD_SAMPLES)
+        .map(|_| {
+            let name = format!("{}.{}", random_label(), COLD_PARENT);
+            exchange(ip, &name, TYPE_A, CLASS_IN, Duration::from_millis(COLD_TIMEOUT_MS)).map(|(ms, _)| ms)
+        })
+        .collect();
+    let egress = resolve_a(ip, WHOAMI_HOST);
+    let location = egress.and_then(crate::geo::locate);
     let site = exchange(ip, "id.server", TYPE_TXT, CLASS_CH, timeout)
         .and_then(|(_, reply)| first_txt(&reply))
         .filter(|s| !s.trim().is_empty());
@@ -112,7 +143,7 @@ pub fn probe(server: &str) -> Probe {
     let mut times: Vec<u32> = cdn_detail.iter().filter_map(|(_, _, ms)| *ms).collect();
     times.sort_unstable();
     let cdn = times.get(times.len() / 2).copied().filter(|_| !times.is_empty());
-    Probe { samples, cold, site, cdn, cdn_detail }
+    Probe { samples, cold, site, egress, location, cdn, cdn_detail }
 }
 
 pub fn resolve_a(server: IpAddr, host: &str) -> Option<Ipv4Addr> {
@@ -204,35 +235,15 @@ pub fn first_a(msg: &[u8]) -> Option<Ipv4Addr> {
 }
 
 pub fn first_txt(msg: &[u8]) -> Option<String> {
-    if msg.len() < 12 {
-        return None;
+    let (_, rdata) = answers(msg)?.into_iter().find(|(t, _)| *t == TYPE_TXT)?;
+    let mut out = String::new();
+    let mut i = 0;
+    while i < rdata.len() {
+        let len = rdata[i] as usize;
+        out.push_str(&String::from_utf8_lossy(rdata.get(i + 1..i + 1 + len)?));
+        i += 1 + len;
     }
-    let qd = u16::from_be_bytes([msg[4], msg[5]]) as usize;
-    let an = u16::from_be_bytes([msg[6], msg[7]]) as usize;
-    let mut pos = 12;
-    for _ in 0..qd {
-        pos = skip_name(msg, pos)? + 4;
-    }
-    for _ in 0..an {
-        pos = skip_name(msg, pos)?;
-        let head = msg.get(pos..pos + 10)?;
-        let rtype = u16::from_be_bytes([head[0], head[1]]);
-        let rdlen = u16::from_be_bytes([head[8], head[9]]) as usize;
-        pos += 10;
-        let rdata = msg.get(pos..pos + rdlen)?;
-        pos += rdlen;
-        if rtype == TYPE_TXT {
-            let mut out = String::new();
-            let mut i = 0;
-            while i < rdata.len() {
-                let len = rdata[i] as usize;
-                out.push_str(&String::from_utf8_lossy(rdata.get(i + 1..i + 1 + len)?));
-                i += 1 + len;
-            }
-            return Some(out);
-        }
-    }
-    None
+    Some(out)
 }
 
 fn skip_name(msg: &[u8], mut pos: usize) -> Option<usize> {
@@ -346,14 +357,31 @@ mod tests {
     #[test]
     fn ranking_counts_cdn_distance() {
         let mut fast_far = p(&[Some(5); 5]);
+        fast_far.cold = vec![Some(60); 3];
         fast_far.cdn = Some(180);
         let mut near = p(&[Some(12); 5]);
+        near.cold = vec![Some(60); 3];
         near.cdn = Some(8);
         let mut unmeasured = p(&[Some(3); 5]);
-        unmeasured.cdn = None;
+        unmeasured.cold = vec![Some(60); 3];
         assert_eq!(best(&[Some(fast_far.clone()), Some(near), Some(unmeasured)]), Some(1));
         fast_far.cdn = None;
-        assert_eq!(best(&[Some(p(&[Some(9); 5])), Some(fast_far)]), Some(1));
+        let mut slower = p(&[Some(9); 5]);
+        slower.cold = vec![Some(60); 3];
+        assert_eq!(best(&[Some(slower), Some(fast_far)]), Some(1));
+    }
+
+    #[test]
+    fn cold_lookups_count_in_ranking() {
+        let mut cached_only = p(&[Some(1); 5]);
+        cached_only.cold = vec![Some(116), Some(120), Some(110)];
+        let mut balanced = p(&[Some(5); 5]);
+        balanced.cold = vec![Some(61), Some(58), Some(65)];
+        assert_eq!(balanced.cold_median(), Some(61));
+        assert_eq!(best(&[Some(cached_only), Some(balanced)]), Some(1));
+        let mut broken = p(&[Some(1); 5]);
+        broken.cold = vec![None; 3];
+        assert_eq!(broken.score(false), Some(1000));
     }
 
     #[test]

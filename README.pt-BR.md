@@ -48,19 +48,21 @@ No modo avançado cada servidor ganha uma linha de medições:
 | p95 | A mais lenta dessas consultas. Se ficar muito acima da mediana, o servidor é instável |
 | Jitter | Quanto o tempo varia, em média, de uma consulta para a seguinte |
 | Loss | Consultas sem resposta em até 500 ms |
-| Cold | Uma consulta a um nome aleatório que o resolvedor nunca viu, então ele precisa perguntar aos servidores autoritativos. É o que você sente ao abrir um site pela primeira vez |
+| Cold | Mediana de 3 consultas a nomes aleatórios que o resolvedor nunca viu, então ele precisa buscá-los nos servidores autoritativos (limite de 2 s cada). É o que você sente ao abrir um site pela primeira vez |
 | CDN | Tempo para conectar nos servidores para onde esse resolvedor te manda em três grandes CDNs (Akamai, Microsoft, Amazon), mediana dos três. Medindo do Brasil, resolvedores na Europa mandaram os três para servidores a cerca de 200 ms, enquanto os próximos ficaram entre 4 e 12 ms. Aparece em vermelho a partir de 80 ms |
-| Site | Qual unidade anycast respondeu, quando o resolvedor informa (por exemplo, `gru14` é a Cloudflare em São Paulo) |
+| Location | De onde o resolvedor busca os nomes. O app pergunta `whoami.akamai.net` a ele, o que devolve o endereço que o resolvedor usa para sair para a internet, e geolocaliza esse endereço com o [ipinfo.io](https://ipinfo.io) (ou o [ipwho.is](https://ipwho.is), se o primeiro falhar). Passe o mouse para ver o endereço, a rede e o site anycast que o resolvedor informa. A cidade é aproximada; o país e a rede são confiáveis |
 
 ## Como funciona
+
+O [guia técnico](docs/TECNICO.pt-BR.md) explica o código trecho a trecho, para engenheiros que não programam em Rust.
 
 O app só usa ferramentas que já vêm no Windows, mais um socket UDP.
 
 | Etapa | O que acontece |
 |---|---|
 | Listar adaptadores | Lê `netsh interface ipv4 show interfaces` pelas colunas, então funciona com o Windows em qualquer idioma. Ignora o loopback. |
-| Medir | Monta consultas DNS à mão (RFC 1035) e envia por UDP à porta 53: 5 consultas a `www.google.com` com 80 ms de intervalo, uma consulta a um nome aleatório dentro de `google.com` uma consulta CHAOS TXT `id.server` e consultas A de `www.akamai.com`, `www.microsoft.com` e `www.amazon.com`, seguidas de uma conexão TCP na porta 443 de cada endereço devolvido. Uma resposta só vale se trouxer o mesmo id de transação e a marca de resposta. Cada consulta tem limite de 500 ms, e 6 servidores são medidos ao mesmo tempo. |
-| Classificar | Servidores com até 20% de perda vêm primeiro, ordenados pela mediana do tempo de consulta somada ao tempo de conexão na CDN, e depois pelo p95. O DNS do seu provedor (via DHCP) também é medido. |
+| Medir | Monta consultas DNS à mão (RFC 1035) e envia por UDP à porta 53: 5 consultas a `www.google.com` com 80 ms de intervalo, 3 consultas a nomes aleatórios dentro de `google.com`, uma consulta A de `whoami.akamai.net`, uma consulta CHAOS TXT `id.server` e consultas A de `www.akamai.com`, `www.microsoft.com` e `www.amazon.com`, seguidas de uma conexão TCP na porta 443 de cada endereço devolvido. Uma resposta só vale se trouxer o mesmo id de transação e a marca de resposta. Cada consulta tem limite de 500 ms (2 s nas consultas frias), e 6 servidores são medidos ao mesmo tempo. |
+| Classificar | Servidores com até 20% de perda vêm primeiro. Depois são ordenados por uma nota: a média entre as medianas da consulta com cache e da consulta fria, somada ao tempo de conexão na CDN. O DNS do seu provedor (via DHCP) é medido do mesmo jeito, sem vantagem. |
 | Aplicar | `netsh interface ipv4 set dnsservers … static` para o servidor primário e `add dnsservers … index=2` para o secundário (família `ipv6` para IPv6). Tudo ou nada: os servidores anteriores são lidos do registro antes, o resultado é conferido depois, e se qualquer passo falhar o adaptador volta exatamente como estava. |
 | Restaurar | Volta IPv4 e IPv6 para DHCP. |
 | Limpar cache | `ipconfig /flushdns`. |

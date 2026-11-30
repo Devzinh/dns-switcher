@@ -264,9 +264,19 @@ impl App {
         };
         self.best = Some(i);
         let r = self.results[i].as_ref().expect("best has a result");
-        let speed = |r: &probe::Probe| match r.cdn {
-            Some(c) => format!("{} ms lookup, {c} ms to sites", r.median().unwrap_or(0)),
-            None => format!("{} ms lookup", r.median().unwrap_or(0)),
+        let speed = |r: &probe::Probe| {
+            let mut t = format!(
+                "{} ms cached / {} ms cold lookup",
+                r.median().unwrap_or(0),
+                r.cold_median().map(|c| c.to_string()).unwrap_or("–".into())
+            );
+            if let Some(c) = r.cdn {
+                t.push_str(&format!(", {c} ms to sites"));
+            }
+            if let Some(p) = r.place() {
+                t.push_str(&format!(", resolving from {p}"));
+            }
+            t
         };
         if self.tested_provider && i == self.results.len() - 1 {
             let msg = format!(
@@ -290,11 +300,7 @@ impl App {
             self.use_custom = false;
         }
         let r = self.results[i].as_ref().expect("best has a result");
-        let mut msg = format!("Best: {}, {}, {}% loss", winner.name, msg_speed, r.loss_pct());
-        if let Some(site) = &r.site {
-            msg.push_str(&format!(", answered by {site}"));
-        }
-        msg.push_str(". Press Apply to use it.");
+        let msg = format!("Best: {}, {}, {}% loss. Press Apply to use it.", winner.name, msg_speed, r.loss_pct());
         self.set_status(&msg, true);
     }
 
@@ -593,14 +599,14 @@ impl App {
                             probe::TIMEOUT_MS
                         ));
                         ui.strong("Cold").on_hover_text(
-                            "A random name the resolver has never seen, so it must ask the authoritative servers",
+                            "Median of 3 lookups of random names the resolver has never seen, so it must fetch them from the authoritative servers. This is the delay on sites you open for the first time. Ranking weighs it equally with the cached lookup.",
                         );
                         ui.strong("CDN").on_hover_text(format!(
                             "Time to connect to the servers this resolver picks for big CDNs ({}). A resolver that answers fast but sends you to another region or country shows a high number here. Ranking uses lookup time plus this.",
                             probe::CDN_HOSTS.join(", ")
                         ));
-                        ui.strong("Site").on_hover_text(
-                            "Which anycast location answered (CHAOS TXT id.server), when the resolver reports it",
+                        ui.strong("Location").on_hover_text(
+                            "Where this resolver fetches names from: the address it uses to reach the internet (whoami.akamai.net), geolocated with ipinfo.io or ipwho.is. Hover a cell for the address, the network and the anycast site the resolver reports.",
                         );
                         ui.end_row();
                         if !self.ipv6 && !self.provider.is_empty() {
@@ -693,7 +699,9 @@ fn probe_cells(ui: &mut egui::Ui, r: Option<&probe::Probe>, pending: bool) {
     let loss = r.loss_pct();
     let text = egui::RichText::new(format!("{loss}%")).monospace();
     ui.label(if loss > 20 { text.color(BAD) } else { text });
-    ms_cell(ui, r.cold);
+    let cold = ms_cell_resp(ui, r.cold_median());
+    let samples: Vec<String> = r.cold.iter().map(|c| c.map(|v| format!("{v} ms")).unwrap_or("no reply".into())).collect();
+    cold.on_hover_text(format!("Cold lookups: {}", samples.join(", ")));
     let detail: Vec<String> = r
         .cdn_detail
         .iter()
@@ -709,14 +717,36 @@ fn probe_cells(ui: &mut egui::Ui, r: Option<&probe::Probe>, pending: bool) {
     if !detail.is_empty() {
         cdn.on_hover_text(detail.join("\n"));
     }
-    match &r.site {
-        Some(s) => {
-            let short: String = s.chars().take(22).collect();
-            let label = if short.len() < s.len() { format!("{short}…") } else { short };
-            ui.label(egui::RichText::new(label).monospace().size(12.0)).on_hover_text(s)
+    let mut hover = Vec::new();
+    if let Some(ip) = r.egress {
+        hover.push(format!("Fetches names from {ip}"));
+    }
+    if let Some(l) = &r.location {
+        hover.push([l.city.as_str(), l.region.as_str(), l.country.as_str()].iter().filter(|x| !x.is_empty()).copied().collect::<Vec<_>>().join(", "));
+        if !l.org.is_empty() {
+            hover.push(l.org.clone());
         }
+    }
+    if let Some(site) = &r.site {
+        hover.push(format!("Anycast site: {site}"));
+    }
+    match r.place() {
+        Some(p) => {
+            let short: String = p.chars().take(24).collect();
+            let label = if short.len() < p.len() { format!("{short}…") } else { short };
+            ui.label(egui::RichText::new(label).size(12.0)).on_hover_text(hover.join("\n"));
+        }
+        None => {
+            ui.weak("unknown").on_hover_text("The resolver didn't answer whoami.akamai.net and reports no site name.");
+        }
+    }
+}
+
+fn ms_cell_resp(ui: &mut egui::Ui, ms: Option<u32>) -> egui::Response {
+    match ms {
+        Some(v) => ui.label(egui::RichText::new(format!("{v} ms")).monospace()),
         None => ui.weak("–"),
-    };
+    }
 }
 
 fn row_metric(r: Option<&Option<probe::Probe>>, best: bool, testing: bool) -> Option<String> {
@@ -724,8 +754,14 @@ fn row_metric(r: Option<&Option<probe::Probe>>, best: bool, testing: bool) -> Op
         Some(Some(r)) => Some(match (r.median(), r.cdn) {
             (Some(ms), cdn) => {
                 let mut t = format!("{ms} ms");
+                if let Some(c) = r.cold_median() {
+                    t.push_str(&format!(" · cold {c} ms"));
+                }
                 if let Some(c) = cdn {
                     t.push_str(&format!(" · sites {c} ms"));
+                }
+                if let Some(city) = r.location.as_ref().map(|l| l.city.clone()).filter(|c| !c.is_empty()) {
+                    t.push_str(&format!(" · {city}"));
                 }
                 if best {
                     t.push_str("  best");
