@@ -1,22 +1,6 @@
 # Changelog
 
-## 0.1.4 — 2026-11-30
-
-### Measurement
-
-- **Cold lookups are measured 3 times per resolver**, with a 2 s limit each since they walk the DNS hierarchy from the root. The **Cold** column shows the median; hover for each lookup.
-- **Ranking weighs cold lookups equally with cached ones.** Score = average of the cached and cold medians, plus the time to reach the CDN servers. A resolver on your local network (your router) used to win almost always because its cached answers take ~1 ms; now it wins only when it's also good at fetching new names.
-- **Every resolver shows a location.** The **Site** column became **Location**: the app asks each resolver for `whoami.akamai.net`, which reveals the address it uses to fetch names, and geolocates it with ipinfo.io (falling back to ipwho.is). Hover for the address, the network and the anycast site when the resolver reports one. Measured from Brazil: Quad9 and OpenDNS fetch from Rio de Janeiro, Cloudflare from São Paulo, Google from Santiago or Atlanta depending on load, Yandex from Moscow, DNS4EU from Paris.
-
-### Privacy
-
-- **Find fastest** now also contacts ipinfo.io (or ipwho.is) to locate the resolvers. See the code signing policy for exactly what is sent.
-
-### Docs
-
-- New technical guide (`docs/TECNICO.pt-BR.md`) explaining the code for engineers who don't write Rust.
-
-## 0.1.3 — 2026-11-24
+## 0.1.3 — 2026-11-24 (files updated 2026-11-30)
 
 Improvements from feedback by the r/brdev community.
 
@@ -24,6 +8,9 @@ Improvements from feedback by the r/brdev community.
 
 - **Your provider's DNS is measured too.** The DNS your router hands out (from DHCP) is now tested alongside the public resolvers. When it wins, the app recommends keeping it (automatic) instead of switching.
 - **Answer quality, not only speed.** New **CDN** column: each resolver is asked for three CDN hostnames whose answer depends on where the CDN thinks you are (`www.akamai.com`, `www.microsoft.com`, `www.amazon.com`), and the time to connect to the returned servers is measured. A resolver that answers fast but sends you to another region or country no longer wins: ranking uses lookup time plus this connect time.
+- **Cold lookups are measured 3 times per resolver**, with a 2 s limit each since they walk the DNS hierarchy from the root. The **Cold** column shows the median; hover for each lookup.
+- **Ranking weighs cold lookups equally with cached ones.** Score = average of the cached and cold medians, plus the time to reach the CDN servers. Your router can no longer win just because its cached answers take ~1 ms on the local network.
+- **Every resolver shows a location.** The **Location** column asks each resolver for `whoami.akamai.net`, which reveals the address it uses to fetch names, and geolocates it with ipinfo.io (falling back to ipwho.is). Hover for the address, the network and the anycast site when the resolver reports one. Measured from Brazil: Quad9 and OpenDNS fetch from Rio de Janeiro, Cloudflare from São Paulo, Google from Santiago or Atlanta depending on load, Yandex from Moscow, DNS4EU from Paris.
 
 ### Reliability
 
@@ -34,6 +21,14 @@ Improvements from feedback by the r/brdev community.
 ### Local networks
 
 - When your network announces a local domain (for example `lan` or `home`), applying a public DNS now warns that local names may stop resolving, and how to undo it.
+
+### Privacy
+
+- **Find fastest** also contacts ipinfo.io (or ipwho.is) to locate the resolvers. See the code signing policy for exactly what is sent.
+
+### Docs
+
+- New technical guide (`docs/TECNICO.pt-BR.md`) explaining the code for engineers who don't write Rust.
 
 ## 0.1.2 — 2026-11-23
 
