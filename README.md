@@ -18,13 +18,13 @@
 
 <br>
 
-A single executable for Windows 10 and 11. No installer, no telemetry, nothing left running in the background.
+For Windows 10 and 11. A small setup installs the app, a Windows service that applies DNS changes without UAC prompts, and a notification-area icon. No telemetry, no account.
 
 <p align="center">
   <img src="assets/query.en.svg" alt="DNS query in hex and the reply time of each resolver" width="100%">
 </p>
 
-Above is the exact packet the **Find fastest** button sends. The same packet goes to every resolver, and the first one to reply gets selected.
+Above is the first packet **Find fastest** sends to each resolver. It's one of 13 lookups per resolver (cached, cold, location and CDN, described below), and the one with the best overall score gets selected, not simply the first to reply.
 
 ## What it does
 
@@ -38,7 +38,7 @@ Above is the exact packet the **Find fastest** button sends. The same packet goe
 
 <br clear="right">
 
-<img src="assets/screenshot-advanced.png" alt="Advanced mode with median, p95, jitter, loss, cold lookup and anycast site for each resolver" width="100%">
+<img src="assets/screenshot-advanced.png" alt="Advanced mode with median, p95, jitter, loss, cold lookup, CDN time and location for each resolver" width="100%">
 
 In advanced mode each server gets its own row of measurements:
 
@@ -56,14 +56,16 @@ In advanced mode each server gets its own row of measurements:
 
 A line-by-line guide to the code, written for engineers who don't use Rust, is in [docs/TECNICO.pt-BR.md](docs/TECNICO.pt-BR.md) (Portuguese).
 
-The app only uses tools that ship with Windows, plus a UDP socket.
+Changing DNS uses only tools that ship with Windows. Measuring uses plain UDP and TCP sockets, plus one HTTPS request per resolver to locate it.
 
 | Step | What happens |
 |---|---|
 | List adapters | Reads `netsh interface ipv4 show interfaces` by column, so it works with Windows in any language. Skips loopback. |
 | Measure | Builds DNS queries by hand (RFC 1035) and sends them over UDP to port 53: 5 lookups of `www.google.com` 80 ms apart, 3 lookups of random names under `google.com`, an A lookup of `whoami.akamai.net`, a CHAOS TXT `id.server` query, and A lookups of `www.akamai.com`, `www.microsoft.com` and `www.amazon.com` followed by a TCP connection to port 443 of each returned address. A reply only counts if it carries the same transaction id and the response flag. Each lookup has a 500 ms limit (2 s for cold lookups), and 6 servers are measured at a time. |
+| Locate | Geolocates the address returned by `whoami.akamai.net` with ipinfo.io, or ipwho.is if that fails. Private addresses are skipped and each address is looked up only once while the app is open. |
 | Rank | Servers with at most 20% loss come first. Then they're ordered by a score: the average of the cached and the cold lookup medians, plus the CDN connect time. Your provider's DNS (from DHCP) is measured the same way, with no advantage. |
 | Apply | `netsh interface ipv4 set dnsservers … static` for the primary server and `add dnsservers … index=2` for the secondary (`ipv6` family for IPv6). All or nothing: the previous servers are read from the registry first, the result is read back afterwards, and if any step fails the adapter is put back exactly as it was. |
+| Read current DNS | From the registry (`Tcpip\Parameters\Interfaces\{adapter GUID}`: `NameServer`, `DhcpNameServer`, `DhcpDomain`), not from `netsh` output, so it doesn't depend on the Windows display language. |
 | Restore | Switches IPv4 and IPv6 back to DHCP. |
 | Clear cache | `ipconfig /flushdns`. |
 
@@ -89,16 +91,23 @@ The app writes one registry value, and only if you turn on **Start with Windows*
 ```
 src/
   main.rs       UI (egui), simple and advanced modes
+  lib.rs        modules shared by the app and the tests
   tray.rs       notification-area icon, menu and Start with Windows
   service.rs    the Windows service and its pipe, plus the app's client side
   ipc.rs        request format and validation
   update.rs     release lookup, signature and hash checks
   updater.rs    automatic updates inside the service
-  sys.rs        netsh, ipconfig and adapters
-  probe.rs      DNS queries over UDP, reply parsing and statistics
+  sys.rs        netsh, ipconfig, adapters, all-or-nothing apply with rollback
+  netcfg.rs     current, DHCP and local-domain DNS settings from the registry
+  probe.rs      DNS queries over UDP, CDN connect time, reply parsing and statistics
+  geo.rs        resolver location through ipinfo.io / ipwho.is
   providers.rs  IPv4 and IPv6 resolver list, by group
+tests/
+  live_resolvers.rs  probes every listed address (ignored by default)
 installer/
   dns-switcher.iss   Inno Setup script
+docs/
+  TECNICO.pt-BR.md   technical guide to the code
 ```
 
 ## Installation
@@ -173,9 +182,12 @@ Today, **Find fastest** times a fixed list. The goal is for it to answer the que
 - [ ] You use your own API key (Claude, OpenAI and others). It's stored in Windows Credential Manager and never passes through any project server.
 - [ ] Searches the web for this year's resolvers: new services, changed IPs, shut-down services and changes to data-logging policies. The built-in list becomes just a starting point.
 - [ ] Locates your connection: public IP, carrier (ASN) and region.
+- [x] Shows where each resolver fetches names from: city, country and network, from `whoami.akamai.net` plus IP geolocation. *(0.1.3)*
+- [x] Measures your provider's own DNS with the same tests, and recommends keeping it when it wins. *(0.1.3)*
+- [x] Judges answers, not only speed: connects to the CDN servers each resolver points to and adds that time to the score. *(0.1.3)*
 - [x] Finds out which of the resolver's servers is actually answering. The same IP exists in many countries (anycast), and a `CHAOS TXT id.server` query reveals which one replied. *(0.1.1; NSID, RFC 5001, still to do)*
 - [ ] Checks whether the resolver passes part of your IP on to CDNs (EDNS Client Subnet, RFC 7871). That decides which YouTube or Netflix server you get sent to.
-- [x] Measures each server several times and computes median, p95, variation and loss. Also separates cached replies from full lookups, using a random domain. *(0.1.1)*
+- [x] Measures each server several times and computes median, p95, variation and loss. Also separates cached replies from full lookups, using random domains. *(0.1.1; 3 cold lookups weighted equally in the ranking since 0.1.3)*
 - [ ] Produces a score with an explanation: plain language for beginners, and the numbers for anyone who wants to check.
 - [ ] Keeps working exactly as today for anyone who doesn't provide a key.
 
@@ -191,8 +203,9 @@ Today, **Find fastest** times a fixed list. The goal is for it to answer the que
 - [x] Tray icon with quick switching *(0.1.1)*
 - [ ] Per-network profiles (home, work, public Wi-Fi)
 - [x] Installer and a Windows service, so the app runs without administrator rights *(0.1.1)*
-- [ ] Sign the executable and installer (for example through [SignPath Foundation](https://signpath.org), which signs open-source projects for free)
-- [ ] Publish to winget (`winget install DnsSwitcher`)
+- [x] Signed automatic updates through the service *(0.1.2)*
+- [ ] Sign the executable and installer through [SignPath Foundation](https://signpath.org), which signs open-source projects for free. Applied in November 2026; it asked for wider adoption first
+- [ ] Publish to winget (`winget install Devzinh.DNSSwitcher`). Submitted, waiting for review
 - [ ] Interface in Portuguese, English and Spanish
 - [ ] Command line for scripts: `dns_switcher --apply cloudflare --adapter "Wi-Fi"`
 
@@ -225,7 +238,7 @@ Public resolvers use anycast: the same IP exists in many places around the world
 <details>
 <summary>Does the app collect any data?</summary>
 <br>
-No. The only thing it sends over the network is the test queries to the resolvers you're measuring.
+No. There's no telemetry and no account. When you click **Find fastest**, it sends test queries to the resolvers on screen, connects to the CDN servers they return, and asks ipinfo.io (or ipwho.is) where each resolver's address is. With automatic updates on, the service checks this repository's releases on GitHub every six hours. Nothing else leaves your computer. Details are in the [privacy section](CODE_SIGNING.md#privacy).
 </details>
 
 <details>

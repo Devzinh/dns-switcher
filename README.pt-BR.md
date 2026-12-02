@@ -18,13 +18,13 @@
 
 <br>
 
-É um executável único para Windows 10 e 11. Não tem instalador, não envia telemetria e não deixa nada rodando em segundo plano.
+Para Windows 10 e 11. Um instalador pequeno coloca o app, um serviço do Windows que aplica o DNS sem prompt do UAC e um ícone na área de notificação. Sem telemetria e sem conta.
 
 <p align="center">
   <img src="assets/query.svg" alt="Consulta DNS em hexadecimal e o tempo de resposta de cada resolvedor" width="100%">
 </p>
 
-Acima está o pacote exato que o botão **Find fastest** envia. O mesmo pacote vai para cada resolvedor, e quem responder primeiro fica selecionado.
+Acima está o primeiro pacote que o **Find fastest** envia a cada resolvedor. Ele é uma das 13 consultas por resolvedor (com cache, fria, localização e CDN, descritas abaixo), e fica selecionado quem tiver a melhor nota geral, não simplesmente quem responder primeiro.
 
 ## O que faz
 
@@ -38,7 +38,7 @@ Acima está o pacote exato que o botão **Find fastest** envia. O mesmo pacote v
 
 <br clear="right">
 
-<img src="assets/screenshot-advanced.png" alt="Modo avançado com mediana, p95, jitter, perda, consulta fria e site anycast de cada resolvedor" width="100%">
+<img src="assets/screenshot-advanced.png" alt="Modo avançado com mediana, p95, jitter, perda, consulta fria, tempo de CDN e localização de cada resolvedor" width="100%">
 
 No modo avançado cada servidor ganha uma linha de medições:
 
@@ -56,14 +56,16 @@ No modo avançado cada servidor ganha uma linha de medições:
 
 O [guia técnico](docs/TECNICO.pt-BR.md) explica o código trecho a trecho, para engenheiros que não programam em Rust.
 
-O app só usa ferramentas que já vêm no Windows, mais um socket UDP.
+Para trocar o DNS, o app só usa ferramentas que já vêm no Windows. Para medir, usa sockets UDP e TCP comuns, mais uma requisição HTTPS por resolvedor para localizá-lo.
 
 | Etapa | O que acontece |
 |---|---|
 | Listar adaptadores | Lê `netsh interface ipv4 show interfaces` pelas colunas, então funciona com o Windows em qualquer idioma. Ignora o loopback. |
 | Medir | Monta consultas DNS à mão (RFC 1035) e envia por UDP à porta 53: 5 consultas a `www.google.com` com 80 ms de intervalo, 3 consultas a nomes aleatórios dentro de `google.com`, uma consulta A de `whoami.akamai.net`, uma consulta CHAOS TXT `id.server` e consultas A de `www.akamai.com`, `www.microsoft.com` e `www.amazon.com`, seguidas de uma conexão TCP na porta 443 de cada endereço devolvido. Uma resposta só vale se trouxer o mesmo id de transação e a marca de resposta. Cada consulta tem limite de 500 ms (2 s nas consultas frias), e 6 servidores são medidos ao mesmo tempo. |
+| Localizar | Geolocaliza o endereço devolvido por `whoami.akamai.net` com o ipinfo.io, ou o ipwho.is se o primeiro falhar. Endereços privados são ignorados, e cada endereço é consultado uma vez só enquanto o app está aberto. |
 | Classificar | Servidores com até 20% de perda vêm primeiro. Depois são ordenados por uma nota: a média entre as medianas da consulta com cache e da consulta fria, somada ao tempo de conexão na CDN. O DNS do seu provedor (via DHCP) é medido do mesmo jeito, sem vantagem. |
 | Aplicar | `netsh interface ipv4 set dnsservers … static` para o servidor primário e `add dnsservers … index=2` para o secundário (família `ipv6` para IPv6). Tudo ou nada: os servidores anteriores são lidos do registro antes, o resultado é conferido depois, e se qualquer passo falhar o adaptador volta exatamente como estava. |
+| Ler o DNS atual | Do registro (`Tcpip\Parameters\Interfaces\{GUID do adaptador}`: `NameServer`, `DhcpNameServer`, `DhcpDomain`), e não da saída do `netsh`, então não depende do idioma do Windows. |
 | Restaurar | Volta IPv4 e IPv6 para DHCP. |
 | Limpar cache | `ipconfig /flushdns`. |
 
@@ -89,16 +91,23 @@ O app grava um único valor no registro, e só se você ligar **Start with Windo
 ```
 src/
   main.rs       interface (egui), modos simples e avançado
+  lib.rs        módulos compartilhados entre o app e os testes
   tray.rs       ícone na área de notificação, menu e Start with Windows
   service.rs    o serviço do Windows e seu pipe, e o lado cliente do app
   ipc.rs        formato e validação dos pedidos
   update.rs     busca da release, verificação de assinatura e hash
   updater.rs    atualizações automáticas dentro do serviço
-  sys.rs        netsh, ipconfig e adaptadores
-  probe.rs      consultas DNS por UDP, leitura das respostas e estatísticas
+  sys.rs        netsh, ipconfig, adaptadores, aplicação tudo-ou-nada com rollback
+  netcfg.rs     DNS atual, do DHCP e domínio local, lidos do registro
+  probe.rs      consultas DNS por UDP, tempo de conexão na CDN, leitura das respostas e estatísticas
+  geo.rs        localização dos resolvedores pelo ipinfo.io / ipwho.is
   providers.rs  lista de resolvedores IPv4 e IPv6 por grupo
+tests/
+  live_resolvers.rs  mede todos os endereços da lista (ignorado por padrão)
 installer/
   dns-switcher.iss   script do Inno Setup
+docs/
+  TECNICO.pt-BR.md   guia técnico do código
 ```
 
 ## Instalação
@@ -173,9 +182,12 @@ Hoje, **Find fastest** cronometra uma lista fixa. A ideia é que ele passe a res
 - [ ] Você usa a sua própria chave de API (Claude, OpenAI e outros). Ela fica guardada no Gerenciador de Credenciais do Windows e não passa por nenhum servidor do projeto.
 - [ ] Pesquisa na web os resolvedores do ano atual: serviços novos, IPs que mudaram, serviços encerrados e mudanças na política de registro de dados. A lista embutida passa a ser só um ponto de partida.
 - [ ] Localiza a sua conexão: IP público, operadora (ASN) e região.
+- [x] Mostra de onde cada resolvedor busca os nomes: cidade, país e rede, via `whoami.akamai.net` e geolocalização de IP. *(0.1.3)*
+- [x] Mede o DNS do seu provedor com os mesmos testes e recomenda mantê-lo quando ele vence. *(0.1.3)*
+- [x] Avalia a resposta, não só a velocidade: conecta nos servidores de CDN para onde cada resolvedor aponta e soma esse tempo à nota. *(0.1.3)*
 - [x] Descobre qual servidor do resolvedor está respondendo de fato. O mesmo IP existe em vários países (anycast), e uma consulta `CHAOS TXT id.server` revela qual deles atendeu. *(0.1.1; falta o NSID, RFC 5001)*
 - [ ] Verifica se o resolvedor repassa parte do seu IP para as CDNs (EDNS Client Subnet, RFC 7871). Isso decide para qual servidor do YouTube ou da Netflix você é enviado.
-- [x] Mede várias vezes cada servidor e calcula mediana, p95, variação e perda. Também separa resposta em cache de consulta completa, usando um domínio aleatório. *(0.1.1)*
+- [x] Mede várias vezes cada servidor e calcula mediana, p95, variação e perda. Também separa resposta em cache de consulta completa, usando domínios aleatórios. *(0.1.1; 3 consultas frias com o mesmo peso na classificação desde a 0.1.3)*
 - [ ] Gera uma nota com explicação: em linguagem simples para quem é leigo e com os números para quem quer conferir.
 - [ ] Continua funcionando como hoje para quem não informar uma chave.
 
@@ -191,8 +203,9 @@ Hoje, **Find fastest** cronometra uma lista fixa. A ideia é que ele passe a res
 - [x] Ícone na bandeja com troca rápida *(0.1.1)*
 - [ ] Perfis por rede (casa, trabalho, Wi-Fi público)
 - [x] Instalador e serviço do Windows, para o app rodar sem permissão de administrador *(0.1.1)*
-- [ ] Assinar o executável e o instalador (por exemplo pela [SignPath Foundation](https://signpath.org), que assina projetos open source de graça)
-- [ ] Publicar no winget (`winget install DnsSwitcher`)
+- [x] Atualizações automáticas assinadas, pelo serviço *(0.1.2)*
+- [ ] Assinar o executável e o instalador pela [SignPath Foundation](https://signpath.org), que assina projetos open source de graça. Pedido feito em novembro de 2026; a fundação pediu mais adoção antes
+- [ ] Publicar no winget (`winget install Devzinh.DNSSwitcher`). Enviado, aguardando revisão
 - [ ] Interface em português, inglês e espanhol
 - [ ] Linha de comando para scripts: `dns_switcher --apply cloudflare --adapter "Wi-Fi"`
 
@@ -225,7 +238,7 @@ Resolvedores públicos usam anycast: o mesmo IP existe em vários lugares do mun
 <details>
 <summary>O app coleta algum dado?</summary>
 <br>
-Não. A única coisa que ele envia pela rede são as consultas de teste aos resolvedores que você está medindo.
+Não. Não há telemetria nem conta. Quando você clica em **Find fastest**, ele envia consultas de teste aos resolvedores da tela, conecta nos servidores de CDN que eles devolvem e pergunta ao ipinfo.io (ou ao ipwho.is) onde fica o endereço de cada resolvedor. Com as atualizações automáticas ligadas, o serviço consulta as releases deste repositório no GitHub a cada seis horas. Nada além disso sai do seu computador. Os detalhes estão na [seção de privacidade](CODE_SIGNING.md#privacy).
 </details>
 
 <details>

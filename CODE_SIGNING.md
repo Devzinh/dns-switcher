@@ -7,7 +7,7 @@ Releases are currently **not code-signed**. The project applied to [SignPath Fou
 Until then, every release lists SHA-256 hashes, and from 0.1.2 on every file is built by GitHub Actions and carries a [build provenance attestation](https://docs.github.com/actions/security-for-github-actions/using-artifact-attestations) you can check:
 
 ```powershell
-gh attestation verify DNS-Switcher-Setup-0.1.2.exe -R Devzinh/dns-switcher
+gh attestation verify DNS-Switcher-Setup-0.1.3.exe -R Devzinh/dns-switcher
 ```
 
 ## Team roles
