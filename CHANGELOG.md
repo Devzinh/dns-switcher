@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.1.5 — 2026-12-07
+
+### Fixed
+
+- **Updates keep your automatic-update choice.** Each update used to reset **Update automatically** to what was checked when the app was first installed, undoing a later change in the notification-area menu. If you had turned it on there, the app updated once and then stopped. Updates and silent reinstalls now leave the setting alone, and the setup window starts from the current setting.
+
+### Build
+
+- The release workflow installs, updates and uninstalls the app on a clean Windows machine before creating the release.
+
 ## 0.1.4 — 2026-12-07
 
 ### Look

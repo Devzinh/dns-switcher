@@ -1,6 +1,6 @@
 #define AppName "DNS Switcher"
 #ifndef AppVersion
-  #define AppVersion "0.1.4"
+  #define AppVersion "0.1.5"
 #endif
 #define AppExe "dns_switcher.exe"
 #define ServiceName "DnsSwitcher"
@@ -69,8 +69,8 @@ Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; Tasks: desktopico
 
 [Registry]
 Root: HKLM; Subkey: "SOFTWARE\DNS Switcher"; Flags: uninsdeletekey
-Root: HKLM; Subkey: "SOFTWARE\DNS Switcher"; ValueType: dword; ValueName: "AutoUpdate"; ValueData: "1"; Tasks: autoupdate
-Root: HKLM; Subkey: "SOFTWARE\DNS Switcher"; ValueType: dword; ValueName: "AutoUpdate"; ValueData: "0"; Tasks: not autoupdate
+Root: HKLM; Subkey: "SOFTWARE\DNS Switcher"; ValueType: dword; ValueName: "AutoUpdate"; ValueData: "1"; Tasks: autoupdate; Check: not KeepAutoUpdate
+Root: HKLM; Subkey: "SOFTWARE\DNS Switcher"; ValueType: dword; ValueName: "AutoUpdate"; ValueData: "0"; Tasks: not autoupdate; Check: not KeepAutoUpdate
 
 [Run]
 ; Runs as the user who started setup, so the entry lands in their profile, not the admin's.
@@ -89,6 +89,9 @@ Type: filesandordirs; Name: "{app}\updates"
 Type: dirifempty; Name: "{app}"
 
 [Code]
+var
+  TasksSynced: Boolean;
+
 function FromService: Boolean;
 var
   I: Integer;
@@ -97,6 +100,36 @@ begin
   for I := 1 to ParamCount do
     if CompareText(ParamStr(I), '/FROMSERVICE') = 0 then
       Result := True;
+end;
+
+function TasksGiven: Boolean;
+var
+  I: Integer;
+begin
+  Result := False;
+  for I := 1 to ParamCount do
+    if (Pos('/TASKS=', Uppercase(ParamStr(I))) = 1) or (Pos('/MERGETASKS=', Uppercase(ParamStr(I))) = 1) then
+      Result := True;
+end;
+
+{ Setup remembers the tasks of the previous install, not a later change in the tray menu. }
+function KeepAutoUpdate: Boolean;
+begin
+  Result := WizardSilent and not TasksGiven and RegValueExists(HKLM, 'SOFTWARE\DNS Switcher', 'AutoUpdate');
+end;
+
+procedure CurPageChanged(CurPageID: Integer);
+var
+  Value: Cardinal;
+begin
+  if (CurPageID <> wpSelectTasks) or TasksSynced or TasksGiven then
+    exit;
+  TasksSynced := True;
+  if RegQueryDWordValue(HKLM, 'SOFTWARE\DNS Switcher', 'AutoUpdate', Value) then
+    if Value = 1 then
+      WizardSelectTasks('autoupdate')
+    else
+      WizardSelectTasks('!autoupdate');
 end;
 
 function Sc(const Params: String): Integer;

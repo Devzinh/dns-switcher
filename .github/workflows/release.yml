@@ -104,6 +104,10 @@ jobs:
           } | Set-Content -Encoding ascii dist\SHA256SUMS.txt
           Get-Content dist\SHA256SUMS.txt
 
+      - name: Test installer
+        shell: pwsh
+        run: ./installer/test.ps1 -Setup "dist\DNS-Switcher-Setup-${{ steps.version.outputs.version }}.exe"
+
       - name: Sign hash list for the updater
         env:
           UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
