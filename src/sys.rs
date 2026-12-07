@@ -162,18 +162,25 @@ fn set_servers(idx: u32, ipv6: bool, servers: &[IpAddr]) -> Result<(), String> {
     Ok(())
 }
 
-pub fn current_dns(adapter: &str) -> String {
+/// What the adapter resolves with right now. The GUI turns this into localized text.
+#[derive(Clone, Debug, PartialEq)]
+pub enum CurrentDns {
+    Unknown,
+    /// Servers set by hand (by this app or anyone else).
+    Static(Vec<IpAddr>),
+    /// Servers handed out by DHCP; may be empty.
+    Auto(Vec<IpAddr>),
+}
+
+pub fn current_dns(adapter: &str) -> CurrentDns {
     let Some(guid) = index_of(adapter).ok().and_then(crate::netcfg::interface_guid) else {
-        return "Unknown".into();
+        return CurrentDns::Unknown;
     };
     let fixed = crate::netcfg::static_servers(&guid, false);
     if !fixed.is_empty() {
-        return list(&fixed);
+        return CurrentDns::Static(fixed);
     }
-    match crate::netcfg::dhcp_servers(&guid) {
-        d if d.is_empty() => "Automatic (DHCP)".into(),
-        d => format!("Automatic: {}", list(&d)),
-    }
+    CurrentDns::Auto(crate::netcfg::dhcp_servers(&guid))
 }
 
 #[cfg(windows)]

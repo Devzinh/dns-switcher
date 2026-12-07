@@ -249,7 +249,7 @@ Click <b>Automatic</b> in simple mode or <b>Default</b> in advanced mode. That's
 
 ## Contributing
 
-To add or fix a resolver, edit `src/providers.rs` and include a link to the service's official page in the pull request. Run `cargo fmt` and `cargo clippy` before opening the PR.
+To add or fix a resolver, edit `src/providers.rs` and include a link to the service's official page in the pull request. To add a language, follow the steps at the top of `src/i18n.rs`: the compiler points out any string a translation misses. Run `cargo fmt` and `cargo clippy` before opening the PR.
 
 When reporting a bug, include your Windows version and language, and paste the output of `netsh interface ipv4 show interfaces`.
 

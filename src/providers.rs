@@ -117,10 +117,11 @@ pub const GROUPS: &[Group] = &[
     Group { title: "Family Safe", ipv4: FAMILY_V4, ipv6: FAMILY_V6 },
 ];
 
+/// One-click picks. Their taglines live in `i18n::Strings::quick_tags`, same order.
 pub const QUICK: &[Provider] = &[
-    p!("Cloudflare — fast & private", "1.1.1.1", "1.0.0.1"),
-    p!("Google — reliable", "8.8.8.8", "8.8.4.4"),
-    p!("Quad9 — blocks malware", "9.9.9.9", "149.112.112.112"),
-    p!("AdGuard — blocks ads", "94.140.14.14", "94.140.15.15"),
-    p!("OpenDNS — family friendly", "208.67.222.123", "208.67.220.123"),
+    p!("Cloudflare", "1.1.1.1", "1.0.0.1"),
+    p!("Google", "8.8.8.8", "8.8.4.4"),
+    p!("Quad9", "9.9.9.9", "149.112.112.112"),
+    p!("AdGuard", "94.140.14.14", "94.140.15.15"),
+    p!("OpenDNS", "208.67.222.123", "208.67.220.123"),
 ];
