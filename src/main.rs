@@ -894,7 +894,7 @@ impl App {
                     let mut bx = name_cell.left() + name_w + 8.0;
                     // Badges that don't fit beside the name are left out; the header line also shows the DNS in use.
                     for (on, text, fg, bg) in [
-                        (row.fastest, tr().fastest_badge, theme::ACCENT, theme::accent_tint(38)),
+                        (row.fastest, tr().fastest_badge, Color32::WHITE, theme::PRIMARY),
                         (row.in_use, tr().in_use_badge, theme::MUTED, theme::CONTROL),
                     ] {
                         if on && bx + badge_width(ui, text) <= name_cell.right() - 8.0 {
@@ -1172,7 +1172,7 @@ fn dns_card(ui: &mut egui::Ui, row: &CardRow) -> egui::Response {
     }
     let mut badges = Vec::new();
     if row.fastest {
-        badges.push((tr().fastest_badge, theme::ACCENT, theme::accent_tint(38)));
+        badges.push((tr().fastest_badge, Color32::WHITE, theme::PRIMARY));
     }
     if row.in_use {
         badges.push((tr().in_use_badge, theme::MUTED, theme::CONTROL));
