@@ -24,33 +24,33 @@ Para Windows 10 e 11. Um instalador pequeno coloca o app, um serviço do Windows
   <img src="assets/query.svg" alt="Consulta DNS em hexadecimal e o tempo de resposta de cada resolvedor" width="100%">
 </p>
 
-Acima está o primeiro pacote que o **Find fastest** envia a cada resolvedor. Ele é uma das 13 consultas por resolvedor (com cache, fria, localização e CDN, descritas abaixo), e fica selecionado quem tiver a melhor nota geral, não simplesmente quem responder primeiro.
+Acima está o primeiro pacote que o **Achar o mais rápido** envia a cada resolvedor. Ele é uma das 13 consultas por resolvedor (com cache, fria, localização e CDN, descritas abaixo), e fica selecionado quem tiver a melhor nota geral, não simplesmente quem responder primeiro.
 
 ## O que faz
 
-<img src="assets/screenshot.png" alt="Janela do DNS Switcher no modo simples" width="380" align="right">
+<img src="assets/screenshot.pt-BR.png" alt="Janela do DNS Switcher no modo simples" width="380" align="right">
 
-**Modo simples.** Cinco resolvedores conhecidos, cada um com uma linha dizendo para que serve. Escolha um e clique em **Apply DNS**. O botão **Automatic** devolve o DNS do seu provedor.
+**Modo simples.** Cinco resolvedores conhecidos, cada um com uma linha dizendo para que serve. Escolha um e clique em **Aplicar DNS**. O botão **Usar automático** devolve o DNS do seu provedor.
 
 **Modo avançado.** 47 resolvedores em três grupos: uso geral, bloqueio de malware e filtro para família. Também tem IPv6, servidor personalizado e escolha do adaptador de rede.
 
-**Find fastest** mede todos os servidores da tela, **inclusive o DNS do seu próprio provedor** (o que o roteador entrega), e seleciona o melhor. "Melhor" é o tempo para resolver um nome somado ao tempo para chegar ao servidor para onde aquele DNS te manda, então um resolvedor que responde rápido mas aponta para outro país não vence. Quando o DNS do provedor é o melhor, o app recomenda mantê-lo. **Flush DNS** limpa o cache do Windows, então a troca vale na hora. A janela também mostra qual DNS o adaptador está usando agora.
+**Achar o mais rápido** mede todos os servidores da tela, **inclusive o DNS do seu próprio provedor** (o que o roteador entrega), e seleciona o melhor. "Melhor" é o tempo para resolver um nome somado ao tempo para chegar ao servidor para onde aquele DNS te manda, então um resolvedor que responde rápido mas aponta para outro país não vence. Quando o DNS do provedor é o melhor, o app recomenda mantê-lo. **Limpar cache** limpa o cache do Windows, então a troca vale na hora. A janela também mostra qual DNS o adaptador está usando agora.
 
 <br clear="right">
 
-<img src="assets/screenshot-advanced.png" alt="Modo avançado com mediana, p95, jitter, perda, consulta fria, tempo de CDN e localização de cada resolvedor" width="100%">
+<img src="assets/screenshot-advanced.pt-BR.png" alt="Modo avançado com mediana, p95, jitter, perda, consulta fria, tempo de CDN e localização de cada resolvedor" width="100%">
 
 No modo avançado cada servidor ganha uma linha de medições:
 
 | Coluna | Significado |
 |---|---|
-| Median | Valor do meio de 5 consultas a um nome popular, que já está no cache do resolvedor |
+| Mediana | Valor do meio de 5 consultas a um nome popular, que já está no cache do resolvedor |
 | p95 | A mais lenta dessas consultas. Se ficar muito acima da mediana, o servidor é instável |
 | Jitter | Quanto o tempo varia, em média, de uma consulta para a seguinte |
-| Loss | Consultas sem resposta em até 500 ms |
-| Cold | Mediana de 3 consultas a nomes aleatórios que o resolvedor nunca viu, então ele precisa buscá-los nos servidores autoritativos (limite de 2 s cada). É o que você sente ao abrir um site pela primeira vez |
-| CDN | Tempo para conectar nos servidores para onde esse resolvedor te manda em três grandes CDNs (Akamai, Microsoft, Amazon), mediana dos três. Medindo do Brasil, resolvedores na Europa mandaram os três para servidores a cerca de 200 ms, enquanto os próximos ficaram entre 4 e 12 ms. Aparece em vermelho a partir de 80 ms |
-| Location | De onde o resolvedor busca os nomes. O app pergunta `whoami.akamai.net` a ele, o que devolve o endereço que o resolvedor usa para sair para a internet, e geolocaliza esse endereço com o [ipinfo.io](https://ipinfo.io) (ou o [ipwho.is](https://ipwho.is), se o primeiro falhar). Passe o mouse para ver o endereço, a rede e o site anycast que o resolvedor informa. A cidade é aproximada; o país e a rede são confiáveis |
+| Perda | Consultas sem resposta em até 500 ms. Âmbar a partir de 10%, vermelho a partir de 20% |
+| Fria | Mediana de 3 consultas a nomes aleatórios que o resolvedor nunca viu, então ele precisa buscá-los nos servidores autoritativos (limite de 2 s cada). É o que você sente ao abrir um site pela primeira vez |
+| CDN | Tempo para conectar nos servidores para onde esse resolvedor te manda em três grandes CDNs (Akamai, Microsoft, Amazon), mediana dos três. Medindo do Brasil, resolvedores na Europa mandaram os três para servidores a cerca de 200 ms, enquanto os próximos ficaram entre 4 e 12 ms. Aparece em âmbar a partir de 80 ms |
+| Local | De onde o resolvedor busca os nomes. O app pergunta `whoami.akamai.net` a ele, o que devolve o endereço que o resolvedor usa para sair para a internet, e geolocaliza esse endereço com o [ipinfo.io](https://ipinfo.io) (ou o [ipwho.is](https://ipwho.is), se o primeiro falhar). Passe o mouse para ver o endereço, a rede e o site anycast que o resolvedor informa. A cidade é aproximada; o país e a rede são confiáveis |
 
 ## Como funciona
 
@@ -86,13 +86,15 @@ Medir não exige permissão especial, então o próprio app faz isso. Aplicar o 
 - Os comandos são iniciados do `System32` pelo caminho completo, nunca por um shell, e só recebem endereços validados e um número como argumentos.
 - O caminho do serviço fica entre aspas na configuração do serviço.
 
-O app grava um único valor no registro, e só se você ligar **Start with Windows**: `DNS Switcher` em `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`. A configuração de DNS em si fica com o Windows.
+O app grava um único valor no registro, e só se você ligar **Iniciar com o Windows**: `DNS Switcher` em `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`. A configuração de DNS em si fica com o Windows.
 
 ```
 src/
   main.rs       interface (egui), modos simples e avançado
   lib.rs        módulos compartilhados entre o app e os testes
-  tray.rs       ícone na área de notificação, menu e Start with Windows
+  i18n.rs       textos da interface em inglês e português do Brasil
+  theme.rs      cores, fontes e estilo dos componentes
+  tray.rs       ícone na área de notificação, menu e Iniciar com o Windows
   service.rs    o serviço do Windows e seu pipe, e o lado cliente do app
   ipc.rs        formato e validação dos pedidos
   update.rs     busca da release, verificação de assinatura e hash
@@ -119,9 +121,9 @@ Baixe **`DNS-Switcher-Setup-<versão>.exe`** em [Releases](https://github.com/De
 - opcionalmente, uma entrada que inicia o DNS Switcher na área de notificação quando você entra no Windows;
 - opcionalmente, atualizações automáticas (veja [Atualizações](#atualizações)).
 
-Fechar a janela mantém o DNS Switcher na área de notificação. Clique no ícone para abrir, ou clique com o botão direito para trocar rápido, usar **Automatic**, **Find fastest** e **Start with Windows**. **Quit** nesse menu encerra o app.
+Fechar a janela mantém o DNS Switcher na área de notificação. Clique no ícone para abrir, ou clique com o botão direito para trocar rápido, usar **Automático**, **Achar o mais rápido** e **Iniciar com o Windows**. **Sair** nesse menu encerra o app.
 
-Desinstalar por **Configurações → Aplicativos** para e remove o serviço e a entrada de inicialização. O DNS atual não é alterado; clique em **Automatic** antes se quiser voltar ao DNS do seu provedor.
+Desinstalar por **Configurações → Aplicativos** para e remove o serviço e a entrada de inicialização. O DNS atual não é alterado; clique em **Usar automático** antes se quiser voltar ao DNS do seu provedor.
 
 O executável e o instalador ainda não têm assinatura digital, então o SmartScreen pode avisar: clique em **Mais informações** e depois em **Executar assim mesmo**. A [política de assinatura de código](CODE_SIGNING.md) (code signing policy) explica como as versões são compiladas e serão assinadas. Cada release traz os hashes SHA-256, e o `dns_switcher.exe` traz informações de versão que você confere em **Propriedades → Detalhes**.
 
@@ -146,7 +148,7 @@ O que mudou em cada versão está no [changelog](CHANGELOG.md).
 
 ## Atualizações
 
-Com **Manter o DNS Switcher atualizado automaticamente** marcado na instalação, ou **Update automatically** ligado no menu da área de notificação, o serviço do DNS Switcher consulta a última versão deste repositório a cada seis horas e instala versões novas sozinho, sem prompt do UAC. **Check for updates** no mesmo menu verifica na hora.
+Com **Manter o DNS Switcher atualizado automaticamente** marcado na instalação, ou **Atualizar automaticamente** ligado no menu da área de notificação, o serviço do DNS Switcher consulta a última versão deste repositório a cada seis horas e instala versões novas sozinho, sem prompt do UAC. **Procurar atualizações** no mesmo menu verifica na hora.
 
 Uma atualização só é instalada se passar em todas as verificações:
 
@@ -161,9 +163,9 @@ Se o ícone da bandeja estava aberto, ele reabre depois da atualização. As atu
 
 | Grupo | Para quê | Exemplos |
 |---|---|---|
-| Default | Uso geral | Cloudflare, Google, Quad9, Gcore, Control D, AdGuard, OpenDNS, NextDNS, CIRA Canadian Shield, DNS4EU, DNS.SB, AliDNS |
-| Secure | Bloqueia malware e phishing | Cloudflare 1.1.1.2, Quad9 com ECS, Control D, CIRA Protected, CleanBrowsing Secure, DNS4EU Protective |
-| Family Safe | Bloqueia conteúdo adulto | Cloudflare 1.1.1.3, OpenDNS FamilyShield, Control D Family, CIRA Family, AdGuard Family |
+| Padrão | Uso geral | Cloudflare, Google, Quad9, Gcore, Control D, AdGuard, OpenDNS, NextDNS, CIRA Canadian Shield, DNS4EU, DNS.SB, AliDNS |
+| Seguro | Bloqueia malware e phishing | Cloudflare 1.1.1.2, Quad9 com ECS, Control D, CIRA Protected, CleanBrowsing Secure, DNS4EU Protective |
+| Família | Bloqueia conteúdo adulto | Cloudflare 1.1.1.3, OpenDNS FamilyShield, Control D Family, CIRA Family, AdGuard Family |
 
 A lista completa está em [`src/providers.rs`](src/providers.rs). Todos os endereços dela responderam em um teste ao vivo antes da publicação. Os serviços mudam de dono com o tempo (os DNS públicos da Verisign e da Neustar hoje são o UltraDNS Public), e um servidor que para de responder aparece com 100% de perda e nunca é escolhido.
 
@@ -177,7 +179,7 @@ cargo test --release --test live_resolvers -- --ignored --nocapture
 
 ### Fastest DNS com IA
 
-Hoje, **Find fastest** cronometra uma lista fixa. A ideia é que ele passe a responder a pergunta que importa: *este DNS vai melhorar a minha conexão, daqui, agora?*
+Hoje, **Achar o mais rápido** cronometra uma lista fixa. A ideia é que ele passe a responder a pergunta que importa: *este DNS vai melhorar a minha conexão, daqui, agora?*
 
 - [ ] Você usa a sua própria chave de API (Claude, OpenAI e outros). Ela fica guardada no Gerenciador de Credenciais do Windows e não passa por nenhum servidor do projeto.
 - [ ] Pesquisa na web os resolvedores do ano atual: serviços novos, IPs que mudaram, serviços encerrados e mudanças na política de registro de dados. A lista embutida passa a ser só um ponto de partida.
@@ -206,7 +208,8 @@ Hoje, **Find fastest** cronometra uma lista fixa. A ideia é que ele passe a res
 - [x] Atualizações automáticas assinadas, pelo serviço *(0.1.2)*
 - [ ] Assinar o executável e o instalador pela [SignPath Foundation](https://signpath.org), que assina projetos open source de graça. Pedido feito em novembro de 2026; a fundação pediu mais adoção antes
 - [ ] Publicar no winget (`winget install Devzinh.DNSSwitcher`). Enviado, aguardando revisão
-- [ ] Interface em português, inglês e espanhol
+- [x] Interface em inglês e português do Brasil, seguindo o idioma do Windows *(0.1.4)*
+- [ ] Interface em espanhol
 - [ ] Linha de comando para scripts: `dns_switcher --apply cloudflare --adapter "Wi-Fi"`
 
 ## Perguntas frequentes
@@ -214,13 +217,13 @@ Hoje, **Find fastest** cronometra uma lista fixa. A ideia é que ele passe a res
 <details>
 <summary>O DNS do meu provedor não costuma ser o melhor?</summary>
 <br>
-Muitas vezes, sim: ele fica perto de você e as CDNs sabem onde estão os usuários dele. Por isso o **Find fastest** mede ele junto com os resolvedores públicos e recomenda mantê-lo quando ele vence. Trocar vale a pena quando ele é lento ou instável, ou quando você quer filtro de malware ou para família.
+Muitas vezes, sim: ele fica perto de você e as CDNs sabem onde estão os usuários dele. Por isso o **Achar o mais rápido** mede ele junto com os resolvedores públicos e recomenda mantê-lo quando ele vence. Trocar vale a pena quando ele é lento ou instável, ou quando você quer filtro de malware ou para família.
 </details>
 
 <details>
 <summary>Os nomes da minha rede local continuam funcionando?</summary>
 <br>
-Nomes que só o seu roteador conhece (por exemplo `impressora.lan` ou `nas.home`) são resolvidos pelo DNS do roteador. Um resolvedor público não os conhece, então eles podem parar de funcionar depois da troca. Quando a sua rede anuncia um domínio local, o app avisa depois de aplicar. **Automatic** volta tudo ao normal. Se você depende de nomes locais, o melhor é trocar o DNS no roteador, que continua respondendo pelos nomes locais.
+Nomes que só o seu roteador conhece (por exemplo `impressora.lan` ou `nas.home`) são resolvidos pelo DNS do roteador. Um resolvedor público não os conhece, então eles podem parar de funcionar depois da troca. Quando a sua rede anuncia um domínio local, o app avisa depois de aplicar. **Usar automático** volta tudo ao normal. Se você depende de nomes locais, o melhor é trocar o DNS no roteador, que continua respondendo pelos nomes locais.
 </details>
 
 <details>
@@ -238,13 +241,13 @@ Resolvedores públicos usam anycast: o mesmo IP existe em vários lugares do mun
 <details>
 <summary>O app coleta algum dado?</summary>
 <br>
-Não. Não há telemetria nem conta. Quando você clica em **Find fastest**, ele envia consultas de teste aos resolvedores da tela, conecta nos servidores de CDN que eles devolvem e pergunta ao ipinfo.io (ou ao ipwho.is) onde fica o endereço de cada resolvedor. Com as atualizações automáticas ligadas, o serviço consulta as releases deste repositório no GitHub a cada seis horas. Nada além disso sai do seu computador. Os detalhes estão na [seção de privacidade](CODE_SIGNING.md#privacy).
+Não. Não há telemetria nem conta. Quando você clica em **Achar o mais rápido**, ele envia consultas de teste aos resolvedores da tela, conecta nos servidores de CDN que eles devolvem e pergunta ao ipinfo.io (ou ao ipwho.is) onde fica o endereço de cada resolvedor. Com as atualizações automáticas ligadas, o serviço consulta as releases deste repositório no GitHub a cada seis horas. Nada além disso sai do seu computador. Os detalhes estão na [seção de privacidade](CODE_SIGNING.md#privacy).
 </details>
 
 <details>
 <summary>Como desfazer?</summary>
 <br>
-Clique em <b>Automatic</b> no modo simples ou em <b>Default</b> no avançado. Isso equivale a <code>netsh interface ipv4 set dnsservers name="Wi-Fi" dhcp</code>, mais o mesmo comando para IPv6.
+Clique em <b>Usar automático</b> no modo simples ou em <b>Restaurar padrão</b> no avançado. Isso equivale a <code>netsh interface ipv4 set dnsservers name="Wi-Fi" dhcp</code>, mais o mesmo comando para IPv6.
 </details>
 
 ## Contribuir

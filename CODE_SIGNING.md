@@ -7,7 +7,7 @@ Releases are currently **not code-signed**. The project applied to [SignPath Fou
 Until then, every release lists SHA-256 hashes, and from 0.1.2 on every file is built by GitHub Actions and carries a [build provenance attestation](https://docs.github.com/actions/security-for-github-actions/using-artifact-attestations) you can check:
 
 ```powershell
-gh attestation verify DNS-Switcher-Setup-0.1.3.exe -R Devzinh/dns-switcher
+gh attestation verify DNS-Switcher-Setup-0.1.4.exe -R Devzinh/dns-switcher
 ```
 
 ## Team roles
@@ -42,4 +42,4 @@ The setup program, which asks for administrator rights once:
 - if you keep the option checked, adds `DNS Switcher` under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` to start the app in the notification area when you sign in;
 - stores the automatic-update choice as `AutoUpdate` under `HKLM\SOFTWARE\DNS Switcher`. Updates are installed only when their hash list is signed with the release key (see the README's Updates section).
 
-Uninstall from **Settings → Apps**. Uninstalling stops and removes the service and the sign-in entry. It doesn't change your current DNS: click **Automatic** first to go back to your provider's DNS.
+Uninstall from **Settings → Apps**. Uninstalling stops and removes the service and the sign-in entry. It doesn't change your current DNS: click **Use automatic** first to go back to your provider's DNS.

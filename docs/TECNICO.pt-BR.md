@@ -37,6 +37,8 @@ src/
   geo.rs         geolocalização do endereço de saída do DNS
   ipc.rs         formato e validação das mensagens app ⇄ serviço
   update.rs      busca da release, assinatura e hash
+  i18n.rs        textos da interface (inglês e português do Brasil)
+  theme.rs       cores, fontes e estilo
 
   main.rs        interface (egui) e ponto de entrada
   service.rs     serviço do Windows e o pipe
@@ -519,7 +521,7 @@ O estado fica todo no struct `App`. Desenhar é só ler esse estado.
 
 O `tray-icon` cria o ícone e o menu. Os cliques no menu chegam pela thread da interface, mas o trabalho (aplicar DNS, medir) vai para outra thread. Essas threads não podem mexer no menu (objetos de interface do Windows pertencem à thread que os criou), então deixam o resultado numa variável global (`PENDING`), e um timer do Windows (`SetTimer`) na thread da interface copia a mensagem para o menu e o tooltip a cada 500 ms. Isso funciona mesmo com a janela escondida.
 
-"Start with Windows" grava `"…\dns_switcher.exe" --tray` em `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, uma chave do próprio usuário que não exige admin.
+"Iniciar com o Windows" grava `"…\dns_switcher.exe" --tray` em `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, uma chave do próprio usuário que não exige admin.
 
 ---
 

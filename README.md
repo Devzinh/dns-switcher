@@ -30,11 +30,11 @@ Above is the first packet **Find fastest** sends to each resolver. It's one of 1
 
 <img src="assets/screenshot.png" alt="DNS Switcher window in simple mode" width="380" align="right">
 
-**Simple mode.** Five well-known resolvers, each with one line saying what it's for. Pick one and click **Apply DNS**. The **Automatic** button gives you back your provider's DNS.
+**Simple mode.** Five well-known resolvers, each with one line saying what it's for. Pick one and click **Apply DNS**. The **Use automatic** button gives you back your provider's DNS.
 
 **Advanced mode.** 47 resolvers in three groups: general use, malware blocking and family filtering. It also has IPv6, a custom server and network adapter selection.
 
-**Find fastest** measures every server on screen, **including your provider's own DNS** (the one your router hands out), and selects the best. "Best" means the time to resolve a name plus the time to reach the server that DNS sends you to, so a resolver that answers fast but points you to another country doesn't win. When your provider's DNS is the best, the app tells you to keep it. **Flush DNS** clears the Windows cache, so the change takes effect right away. The window also shows which DNS your adapter is using right now.
+**Find fastest** measures every server on screen, **including your provider's own DNS** (the one your router hands out), and selects the best. "Best" means the time to resolve a name plus the time to reach the server that DNS sends you to, so a resolver that answers fast but points you to another country doesn't win. When your provider's DNS is the best, the app tells you to keep it. **Flush cache** clears the Windows cache, so the change takes effect right away. The window also shows which DNS your adapter is using right now.
 
 <br clear="right">
 
@@ -47,9 +47,9 @@ In advanced mode each server gets its own row of measurements:
 | Median | Middle value of 5 lookups of a popular name, already in the resolver's cache |
 | p95 | The slowest of those lookups. A big gap from the median means the server is inconsistent |
 | Jitter | Average change between one lookup and the next |
-| Loss | Lookups with no reply within 500 ms |
+| Loss | Lookups with no reply within 500 ms. Amber from 10%, red from 20% |
 | Cold | Median of 3 lookups of random names the resolver has never seen, so it has to fetch them from the authoritative servers (2 s limit each). This is what you feel on sites you open for the first time |
-| CDN | Time to connect to the servers this resolver sends you to for three big CDNs (Akamai, Microsoft, Amazon), median of the three. Measured from Brazil, resolvers in Europe sent all three to servers about 200 ms away while nearby ones got 4–12 ms. Shown in red from 80 ms |
+| CDN | Time to connect to the servers this resolver sends you to for three big CDNs (Akamai, Microsoft, Amazon), median of the three. Measured from Brazil, resolvers in Europe sent all three to servers about 200 ms away while nearby ones got 4–12 ms. Shown in amber from 80 ms |
 | Location | Where the resolver fetches names from. The app asks it for `whoami.akamai.net`, which returns the address the resolver uses to reach the internet, and geolocates that address with [ipinfo.io](https://ipinfo.io) (or [ipwho.is](https://ipwho.is) if it fails). Hover for the address, the network and the anycast site the resolver reports. City-level geolocation is approximate; the country and the network are reliable |
 
 ## How it works
@@ -92,6 +92,8 @@ The app writes one registry value, and only if you turn on **Start with Windows*
 src/
   main.rs       UI (egui), simple and advanced modes
   lib.rs        modules shared by the app and the tests
+  i18n.rs       interface text in English and Brazilian Portuguese
+  theme.rs      colors, fonts and widget style
   tray.rs       notification-area icon, menu and Start with Windows
   service.rs    the Windows service and its pipe, plus the app's client side
   ipc.rs        request format and validation
@@ -121,7 +123,7 @@ Download **`DNS-Switcher-Setup-<version>.exe`** from [Releases](https://github.c
 
 Closing the window keeps DNS Switcher in the notification area. Click the icon to open it, or right-click for quick switching, **Automatic**, **Find fastest** and **Start with Windows**. **Quit** in that menu closes it.
 
-Uninstalling from **Settings → Apps** stops and removes the service and the sign-in entry. It doesn't change your current DNS; click **Automatic** first if you want your provider's DNS back.
+Uninstalling from **Settings → Apps** stops and removes the service and the sign-in entry. It doesn't change your current DNS; click **Use automatic** first if you want your provider's DNS back.
 
 The executable and setup aren't digitally signed yet, so SmartScreen may warn you: click **More info** and then **Run anyway**. See the [code signing policy](CODE_SIGNING.md) for how releases are built and will be signed. Each release lists SHA-256 hashes, and `dns_switcher.exe` carries version information you can check in **Properties → Details**.
 
@@ -206,7 +208,8 @@ Today, **Find fastest** times a fixed list. The goal is for it to answer the que
 - [x] Signed automatic updates through the service *(0.1.2)*
 - [ ] Sign the executable and installer through [SignPath Foundation](https://signpath.org), which signs open-source projects for free. Applied in November 2026; it asked for wider adoption first
 - [ ] Publish to winget (`winget install Devzinh.DNSSwitcher`). Submitted, waiting for review
-- [ ] Interface in Portuguese, English and Spanish
+- [x] Interface in English and Brazilian Portuguese, following the Windows language *(0.1.4)*
+- [ ] Interface in Spanish
 - [ ] Command line for scripts: `dns_switcher --apply cloudflare --adapter "Wi-Fi"`
 
 ## FAQ
@@ -220,7 +223,7 @@ Often, yes: it's close to you and CDNs know where its users are. That's why **Fi
 <details>
 <summary>Will names on my local network still work?</summary>
 <br>
-Names that only your router knows (for example `printer.lan` or `nas.home`) resolve through your router's DNS. A public resolver doesn't know them, so they can stop working after you switch. When your network announces a local domain, the app warns you after applying. **Automatic** brings everything back. If you rely on local names, a better setup is to change the DNS in the router instead, so it keeps answering for the local ones.
+Names that only your router knows (for example `printer.lan` or `nas.home`) resolve through your router's DNS. A public resolver doesn't know them, so they can stop working after you switch. When your network announces a local domain, the app warns you after applying. **Use automatic** brings everything back. If you rely on local names, a better setup is to change the DNS in the router instead, so it keeps answering for the local ones.
 </details>
 
 <details>
@@ -244,7 +247,7 @@ No. There's no telemetry and no account. When you click **Find fastest**, it sen
 <details>
 <summary>How do I undo it?</summary>
 <br>
-Click <b>Automatic</b> in simple mode or <b>Default</b> in advanced mode. That's equivalent to <code>netsh interface ipv4 set dnsservers name="Wi-Fi" dhcp</code>, plus the same command for IPv6.
+Click <b>Use automatic</b> in simple mode or <b>Restore default</b> in advanced mode. That's equivalent to <code>netsh interface ipv4 set dnsservers name="Wi-Fi" dhcp</code>, plus the same command for IPv6.
 </details>
 
 ## Contributing
