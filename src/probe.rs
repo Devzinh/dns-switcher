@@ -50,8 +50,10 @@ impl Probe {
         median_of(&self.cold)
     }
 
+    /// Geolocated city and country. The anycast site name is not used here:
+    /// resolvers report internal names such as "res701.qrio1", which belong in a tooltip.
     pub fn place(&self) -> Option<String> {
-        self.location.as_ref().map(|l| l.short()).or_else(|| self.site.clone())
+        self.location.as_ref().map(|l| l.short()).filter(|p| !p.is_empty())
     }
 
     pub fn p95(&self) -> Option<u32> {

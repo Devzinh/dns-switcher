@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased
+
+### Look
+
+- **New visual identity.** Dark palette and green accent taken from the app icon, Inter and JetBrains Mono fonts (SIL Open Font License, in `assets/fonts/`), a segmented Simple/Advanced switch and one clear primary button.
+- **Simple mode:** the network and the DNS in use sit together at the top. Each card shows the lookup time large, with cold, sites and city below, plus FASTEST and IN USE badges. The list now uses all the space and no longer cuts the last card.
+- **The active DNS always shows.** When the adapter uses a server that is not one of the quick picks (for example NextDNS), Simple mode lists it as the current DNS.
+- **Advanced mode:** the selected row is highlighted, numbers are right-aligned, slow values are amber, and loss turns amber at 10% and red at 20% (before, 20% loss was not flagged). Each group shows how many resolvers it has. The header stays in place while the rows scroll.
+- **Location** shows "unknown" instead of internal anycast names such as `res701.qrio1`; the site name stays in the tooltip.
+- After **Find fastest**, the winner scrolls into view.
+
+### Languages
+
+- The app and the tray menu follow the Windows display language. English and Brazilian Portuguese are included; set `DNS_SWITCHER_LANG` (for example `en` or `pt-BR`) to override. Messages that come from the background service, such as Windows errors, are still in English.
+
 ## 0.1.3 — 2026-11-24 (files updated 2026-11-30)
 
 Improvements from feedback by the r/brdev community.

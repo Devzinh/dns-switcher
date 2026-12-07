@@ -249,7 +249,7 @@ Clique em <b>Automatic</b> no modo simples ou em <b>Default</b> no avançado. Is
 
 ## Contribuir
 
-Para adicionar ou corrigir um resolvedor, edite `src/providers.rs` e coloque no pull request o link para a página oficial do serviço. Antes de abrir o PR, rode `cargo fmt` e `cargo clippy`.
+Para adicionar ou corrigir um resolvedor, edite `src/providers.rs` e coloque no pull request o link para a página oficial do serviço. Para adicionar um idioma, siga os passos no topo de `src/i18n.rs`: o compilador aponta qualquer texto que faltar na tradução. Antes de abrir o PR, rode `cargo fmt` e `cargo clippy`.
 
 Ao relatar um bug, informe a versão e o idioma do Windows e cole a saída de `netsh interface ipv4 show interfaces`.
 
