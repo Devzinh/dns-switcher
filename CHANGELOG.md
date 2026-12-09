@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.1.6 — 2026-12-09
+
+### Look
+
+- **Calmer screen.** The duplicated title, logo and tagline are gone; the top row holds only the adapter, the DNS in use and the Simple/Advanced switch. Boxes inside boxes, table stripes and row dividers were replaced by spacing, with 40 px rows and softer slate surfaces.
+- **Color only where it means something.** Normal measurements are gray; amber marks slow values and red marks packet loss or errors. **Apply DNS** is the only colored button, **Find fastest** is neutral, and **Flush cache**, **Restore default** and **Use automatic** are quiet text actions. "Fastest" and "In use" are short words next to the name instead of filled badges, and labels use sentence case.
+- **The result message lives in the footer**, above the buttons, instead of a separate bar; hover it to read the full text when it is cut.
+- **Clear clickable areas.** Text actions show a fill under the pointer, sized like the other buttons. Buttons darken while pressed and show a focus ring when reached with Tab.
+- **Quiet motion.** Hover and selection fade in, the Simple/Advanced and group switches slide, results fade in as they arrive, and the fastest server gets one short highlight after a test. Nothing moves when animations are turned off in Windows settings.
+- The primary button's text now meets WCAG AA contrast. `DESIGN.md` lists the design tokens.
+
 ## 0.1.5 — 2026-12-07
 
 ### Fixed

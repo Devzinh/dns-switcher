@@ -10,17 +10,16 @@ use dns_switcher::i18n::{fill, tr};
 use dns_switcher::ipc::Request;
 use dns_switcher::probe;
 use dns_switcher::providers::{Provider, GROUPS, QUICK};
-use dns_switcher::theme::{self, bold, caption, mono, muted};
+use dns_switcher::theme::{self, bold, mono, secondary};
 use eframe::egui::{self, Align2, Color32, FontId, Pos2, Rect, Rounding, Sense, Stroke, Vec2};
 use std::sync::mpsc::{Receiver, Sender};
 use std::thread;
 use std::time::Instant;
 use sys::CurrentDns;
 
-const ANIM: f32 = 0.22;
 // More at once floods home routers and shows up as false packet loss.
 const PARALLEL_PROBES: usize = 6;
-const PAD: f32 = 20.0;
+const PAD: f32 = theme::SPACE_PAGE;
 
 #[derive(PartialEq, Clone, Copy)]
 enum Mode {
@@ -80,21 +79,16 @@ struct App {
     frames: u32,
     prev_mode: Mode,
     mode_since: Instant,
-    logo: Option<egui::TextureHandle>,
     /// Set when a test finishes, so the winner scrolls into view once.
     reveal_best: bool,
+    best_at: Option<Instant>,
+    status_seen: String,
+    status_at: Instant,
 }
 
 impl App {
     fn new(cc: &eframe::CreationContext<'_>, shot_path: Option<String>) -> Self {
         theme::install(&cc.egui_ctx);
-        cc.egui_ctx.style_mut(|s| s.animation_time = ANIM);
-        let logo = image::load_from_memory(include_bytes!("../assets/icon.png")).ok().map(|img| {
-            let img = img.into_rgba8();
-            let size = [img.width() as usize, img.height() as usize];
-            let color = egui::ColorImage::from_rgba_unmultiplied(size, img.as_raw());
-            cc.egui_ctx.load_texture("logo", color, egui::TextureOptions::LINEAR)
-        });
         let mode = match std::env::var("DNS_SWITCHER_MODE").as_deref() {
             Ok("advanced") => Mode::Advanced,
             _ => Mode::Simple,
@@ -133,8 +127,10 @@ impl App {
             frames: 0,
             prev_mode: mode,
             mode_since: Instant::now() - std::time::Duration::from_secs(1),
-            logo,
             reveal_best: false,
+            best_at: None,
+            status_seen: String::new(),
+            status_at: Instant::now(),
         }
     }
 
@@ -264,6 +260,7 @@ impl App {
         self.tested_simple = simple;
         self.test_got = 0;
         self.best = None;
+        self.best_at = None;
         self.testing = true;
         self.set_status(&fill(tr().testing, &[&0, &servers.len()]), Tone::Info);
         let queue: Vec<(usize, String)> = servers.into_iter().enumerate().collect();
@@ -283,6 +280,7 @@ impl App {
     fn clear_results(&mut self) {
         self.results.clear();
         self.best = None;
+        self.best_at = None;
         self.testing = false;
         self.test_gen += 1;
     }
@@ -303,6 +301,7 @@ impl App {
         };
         self.best = Some(i);
         self.reveal_best = true;
+        self.best_at = Some(Instant::now());
         let r = self.results[i].as_ref().expect("best has a result");
         let speed = |r: &probe::Probe| {
             let cold = r.cold_median().map(|c| c.to_string()).unwrap_or("–".into());
@@ -434,24 +433,22 @@ impl eframe::App for App {
         }
 
         self.header(ctx);
-        self.status_bar(ctx);
-        egui::TopBottomPanel::bottom("actions")
-            .frame(egui::Frame::none().fill(theme::BG).inner_margin(egui::Margin::symmetric(PAD, 14.0)))
+        egui::TopBottomPanel::bottom("footer")
+            .frame(egui::Frame::none().fill(theme::SURFACE).inner_margin(egui::Margin { left: PAD, right: PAD, top: theme::SPACE_3, bottom: theme::SPACE_4 }))
             .show_separator_line(false)
-            .show(ctx, |ui| match self.mode {
-                Mode::Simple => self.simple_actions(ui),
-                Mode::Advanced => self.advanced_actions(ui),
+            .show(ctx, |ui| {
+                self.status_line(ui);
+                ui.add_space(theme::SPACE_2);
+                match self.mode {
+                    Mode::Simple => self.simple_actions(ui),
+                    Mode::Advanced => self.advanced_actions(ui),
+                }
             });
 
         egui::CentralPanel::default()
-            .frame(egui::Frame::none().fill(theme::BG).inner_margin(egui::Margin { left: PAD, right: PAD, top: 14.0, bottom: 0.0 }))
+            .frame(egui::Frame::none().fill(theme::SURFACE).inner_margin(egui::Margin { left: PAD, right: PAD, top: theme::SPACE_1, bottom: 0.0 }))
             .show(ctx, |ui| {
-                if self.mode == Mode::Simple {
-                    self.network_card(ui);
-                    ui.add_space(14.0);
-                }
-                let t = (self.mode_since.elapsed().as_secs_f32() / ANIM).clamp(0.0, 1.0);
-                let ease = t * t * (3.0 - 2.0 * t);
+                let ease = ease_out((self.mode_since.elapsed().as_secs_f32() / theme::motion(theme::MOTION)).clamp(0.0, 1.0));
                 if ease < 1.0 {
                     ui.add_space((1.0 - ease) * 10.0);
                     ui.ctx().request_repaint();
@@ -493,47 +490,53 @@ impl eframe::App for App {
 
 impl App {
     fn header(&mut self, ctx: &egui::Context) {
-        let frame = egui::Frame::none().fill(theme::BG).inner_margin(egui::Margin::symmetric(PAD, 12.0));
+        let frame = egui::Frame::none().fill(theme::SURFACE).inner_margin(egui::Margin { left: PAD, right: PAD, top: theme::SPACE_4, bottom: theme::SPACE_4 });
         egui::TopBottomPanel::top("top").frame(frame).show_separator_line(false).show(ctx, |ui| {
             ui.horizontal(|ui| {
-                if let Some(logo) = &self.logo {
-                    ui.add(egui::Image::from_texture(egui::load::SizedTexture::new(logo.id(), Vec2::splat(30.0))));
-                }
-                ui.vertical(|ui| {
-                    ui.spacing_mut().item_spacing.y = 2.0;
-                    ui.label(bold("DNS Switcher", 16.0));
-                    if self.mode == Mode::Simple {
-                        ui.label(muted(tr().tagline, 12.0));
-                    }
-                });
-                if self.mode == Mode::Advanced {
-                    ui.add_space(12.0);
-                    self.network_inline(ui);
-                }
+                ui.spacing_mut().item_spacing.x = theme::SPACE_2;
+                self.adapter_combo(ui, 180.0);
+                self.refresh_button(ui);
+                ui.add_space(theme::SPACE_3);
+                self.current_dns_line(ui);
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     segmented(ui, &mut self.mode, &[(Mode::Advanced, tr().mode_advanced), (Mode::Simple, tr().mode_simple)]);
                 });
             });
         });
-        // A full-width divider under the header.
-        egui::TopBottomPanel::top("top_rule").exact_height(1.0).frame(egui::Frame::none().fill(theme::DIVIDER)).show_separator_line(false).show(ctx, |_| {});
     }
 
-    fn status_bar(&mut self, ctx: &egui::Context) {
-        let frame = egui::Frame::none()
-            .fill(theme::PANEL)
-            .stroke(Stroke::new(1.0_f32, theme::BORDER))
-            .inner_margin(egui::Margin::symmetric(PAD, 9.0));
-        egui::TopBottomPanel::bottom("status").frame(frame).show_separator_line(false).show(ctx, |ui| {
-            ui.horizontal(|ui| {
-                if self.busy || self.testing {
-                    ui.add(egui::Spinner::new().size(14.0).color(theme::ACCENT));
-                } else {
-                    status_icon(ui, self.tone);
-                }
-                let color = if self.tone == Tone::Err { theme::ERROR } else { theme::TEXT };
-                ui.add(egui::Label::new(egui::RichText::new(&self.status).size(12.5).color(color)).truncate());
-            });
+    /// Progress of the one-time highlight on the fastest server, while it runs.
+    fn reveal(&self, ctx: &egui::Context) -> Option<f32> {
+        let t = self.best_at?.elapsed().as_secs_f32() / theme::motion(theme::MOTION_REVEAL);
+        (t < 1.0).then(|| {
+            ctx.request_repaint();
+            t
+        })
+    }
+
+    fn status_line(&mut self, ui: &mut egui::Ui) {
+        if !self.testing && self.status != self.status_seen {
+            self.status_seen = self.status.clone();
+            self.status_at = Instant::now();
+        }
+        let shown = ease_out((self.status_at.elapsed().as_secs_f32() / theme::motion(theme::MOTION)).min(1.0));
+        if shown < 1.0 {
+            ui.ctx().request_repaint();
+        }
+        ui.horizontal(|ui| {
+            ui.multiply_opacity(shown);
+            ui.set_min_height(20.0);
+            ui.spacing_mut().item_spacing.x = theme::SPACE_2;
+            if self.busy || self.testing {
+                ui.add(egui::Spinner::new().size(12.0).color(theme::TEXT_SECONDARY));
+            } else {
+                status_icon(ui, self.tone);
+            }
+            let color = if self.tone == Tone::Err { theme::DANGER } else { theme::TEXT_SECONDARY };
+            let resp = ui.add(egui::Label::new(egui::RichText::new(&self.status).size(theme::SIZE_SECONDARY).color(color)).truncate());
+            if resp.hovered() {
+                resp.on_hover_text(&self.status);
+            }
         });
     }
 
@@ -555,7 +558,8 @@ impl App {
     }
 
     fn refresh_button(&mut self, ui: &mut egui::Ui) {
-        if ui.add(egui::Button::new("⟳").min_size(Vec2::splat(30.0))).on_hover_text(tr().refresh_adapters).clicked() {
+        let button = action_ex(ui, "⟳", Kind::Tertiary, true, false, theme::CONTROL_HEIGHT);
+        if button.on_hover_text(tr().refresh_adapters).clicked() {
             self.adapters = sys::adapters();
             if self.adapter_idx >= self.adapters.len() {
                 self.adapter_idx = 0;
@@ -567,71 +571,38 @@ impl App {
     /// "Automatic · 192.168.1.1" or "45.90.28.230 · 45.90.30.230", plus a status dot.
     fn current_dns_line(&self, ui: &mut egui::Ui) {
         let (dot, label, ips) = match &self.current {
-            None => (theme::FAINT, String::new(), "…".to_string()),
-            Some(CurrentDns::Unknown) => (theme::FAINT, String::new(), tr().unknown.to_string()),
-            Some(CurrentDns::Auto(v)) => (theme::ACCENT, tr().automatic.to_string(), v.iter().map(|i| i.to_string()).collect::<Vec<_>>().join(" · ")),
+            None => (theme::TEXT_TERTIARY, String::new(), "…".to_string()),
+            Some(CurrentDns::Unknown) => (theme::TEXT_TERTIARY, String::new(), tr().unknown.to_string()),
+            Some(CurrentDns::Auto(v)) => (theme::ACCENT_TEXT, tr().automatic.to_string(), v.iter().map(|i| i.to_string()).collect::<Vec<_>>().join(" · ")),
             Some(CurrentDns::Static(v)) => {
                 let first = v.first().map(|i| i.to_string()).unwrap_or_default();
                 let name = known_name(&first).unwrap_or("").to_string();
-                (theme::ACCENT, name, v.iter().map(|i| i.to_string()).collect::<Vec<_>>().join(" · "))
+                (theme::ACCENT_TEXT, name, v.iter().map(|i| i.to_string()).collect::<Vec<_>>().join(" · "))
             }
         };
         let (rect, _) = ui.allocate_exact_size(Vec2::splat(8.0), Sense::hover());
-        ui.painter().circle_filled(rect.center(), 4.0, dot);
+        ui.painter().circle_filled(rect.center(), 3.0, dot);
         if !label.is_empty() {
-            ui.label(bold(label, 13.5));
+            ui.label(bold(label, theme::SIZE_BODY));
         }
-        ui.label(mono(ips, 12.5).color(theme::MUTED));
-    }
-
-    fn network_card(&mut self, ui: &mut egui::Ui) {
-        card_frame().inner_margin(egui::Margin::symmetric(14.0, 10.0)).show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            ui.horizontal(|ui| {
-                ui.vertical(|ui| {
-                    ui.spacing_mut().item_spacing.y = 5.0;
-                    ui.label(caption(tr().network));
-                    ui.horizontal(|ui| {
-                        ui.spacing_mut().item_spacing.x = 6.0;
-                        self.adapter_combo(ui, 220.0);
-                        self.refresh_button(ui);
-                    });
-                });
-                ui.add_space(8.0);
-                ui.add(egui::Separator::default().vertical().spacing(16.0));
-                ui.vertical(|ui| {
-                    ui.spacing_mut().item_spacing.y = 5.0;
-                    ui.label(caption(tr().dns_in_use));
-                    ui.horizontal(|ui| {
-                        ui.set_min_height(30.0);
-                        self.current_dns_line(ui);
-                    });
-                });
-            });
-        });
-    }
-
-    fn network_inline(&mut self, ui: &mut egui::Ui) {
-        self.adapter_combo(ui, 150.0);
-        ui.add_space(4.0);
-        self.current_dns_line(ui);
+        ui.label(mono(ips, theme::SIZE_MONO).color(theme::TEXT_SECONDARY));
     }
 
     fn simple_ui(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
-            ui.label(bold(tr().pick_dns, 13.5));
+            ui.label(secondary(tr().pick_dns, theme::SIZE_SECONDARY));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.label(muted(tr().metrics_legend, 11.5));
+                ui.label(egui::RichText::new(tr().metrics_legend).size(theme::SIZE_HEADER).color(theme::TEXT_TERTIARY));
             });
         });
-        ui.add_space(2.0);
+        ui.add_space(theme::SPACE_1);
 
         let shown = self.tested_simple;
         let statics = self.static_servers();
         let custom_current = statics.first().filter(|d| !QUICK.iter().any(|q| q.dns1 == d.as_str())).cloned();
         let mut pending: Option<(String, String)> = None;
         egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-            ui.spacing_mut().item_spacing.y = 6.0;
+            ui.spacing_mut().item_spacing.y = theme::SPACE_1;
             if let Some(p1) = self.provider.first().cloned() {
                 let i = QUICK.len();
                 let metric = if shown && self.tested_provider { row_metric(self.results.get(i), self.testing) } else { None };
@@ -645,7 +616,7 @@ impl App {
                     ips: ips_text(&p1, &p2),
                     metric,
                 };
-                if dns_card(ui, &row).on_hover_text(tr().provider_hover).clicked() {
+                if dns_card(ui, &row, self.reveal(ui.ctx())).on_hover_text(tr().provider_hover).clicked() {
                     self.use_provider = true;
                     self.use_custom = false;
                 }
@@ -662,10 +633,11 @@ impl App {
                     ips: ips_text(&d1, &d2),
                     metric: None,
                 };
-                if dns_card(ui, &row).clicked() {
+                if dns_card(ui, &row, None).clicked() {
                     pending = Some((d1.clone(), d2));
                 }
             }
+            let reveal = self.reveal(ui.ctx());
             for (i, q) in QUICK.iter().enumerate() {
                 let row = CardRow {
                     selected: !self.use_provider && self.use_custom && self.custom1 == q.dns1,
@@ -676,7 +648,7 @@ impl App {
                     ips: ips_text(q.dns1, q.dns2),
                     metric: if shown { row_metric(self.results.get(i), self.testing) } else { None },
                 };
-                let resp = dns_card(ui, &row);
+                let resp = dns_card(ui, &row, reveal);
                 if row.fastest && self.reveal_best {
                     resp.scroll_to_me(Some(egui::Align::Center));
                     self.reveal_best = false;
@@ -696,22 +668,19 @@ impl App {
 
     fn simple_actions(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
-            if ui.add_enabled(!self.busy, primary_button(tr().apply)).clicked() {
+            if action(ui, tr().apply, Kind::Primary, !self.busy).clicked() {
                 self.apply(true);
             }
-            if ui
-                .add_enabled(!self.busy, egui::Button::new(bold(tr().use_automatic, 13.5)).min_size(Vec2::new(0.0, 38.0)))
-                .on_hover_text(tr().use_automatic_tip)
-                .clicked()
-            {
-                self.restore();
+            if action(ui, tr().find_fastest, Kind::Secondary, !self.testing).clicked() {
+                self.start_test(true);
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui.add_enabled(!self.busy, quiet_button(tr().flush_cache)).clicked() {
+                ui.spacing_mut().item_spacing.x = theme::SPACE_1;
+                if action(ui, tr().flush_cache, Kind::Tertiary, !self.busy).clicked() {
                     self.flush();
                 }
-                if ui.add_enabled(!self.testing, quiet_button(tr().find_fastest).fill(theme::accent_tint(28))).clicked() {
-                    self.start_test(true);
+                if action(ui, tr().use_automatic, Kind::Tertiary, !self.busy).on_hover_text(tr().use_automatic_tip).clicked() {
+                    self.restore();
                 }
             });
         });
@@ -719,20 +688,18 @@ impl App {
 
     fn advanced_actions(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
-            if ui.add_enabled(!self.busy, primary_button(tr().apply)).clicked() {
+            if action(ui, tr().apply, Kind::Primary, !self.busy).clicked() {
                 self.apply(true);
             }
-            if ui
-                .add_enabled(!self.testing, egui::Button::new(bold(tr().find_fastest, 13.5)).min_size(Vec2::new(0.0, 38.0)))
-                .clicked()
-            {
+            if action(ui, tr().find_fastest, Kind::Secondary, !self.testing).clicked() {
                 self.start_test(false);
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui.add_enabled(!self.busy, quiet_button(tr().restore_default)).on_hover_text(tr().use_automatic_tip).clicked() {
+                ui.spacing_mut().item_spacing.x = theme::SPACE_1;
+                if action(ui, tr().restore_default, Kind::Tertiary, !self.busy).on_hover_text(tr().use_automatic_tip).clicked() {
                     self.restore();
                 }
-                if ui.add_enabled(!self.busy, quiet_button(tr().flush_cache)).clicked() {
+                if action(ui, tr().flush_cache, Kind::Tertiary, !self.busy).clicked() {
                     self.flush();
                 }
             });
@@ -756,31 +723,34 @@ impl App {
                 self.server_idx = 0;
                 self.clear_results();
             }
-            ui.add_space(8.0);
+            ui.add_space(theme::SPACE_4);
             if toggle(ui, &mut self.ipv6, tr().ipv6).changed() {
                 self.server_idx = 0;
                 self.clear_results();
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.toggle_value(&mut self.use_custom, format!("+  {}", tr().custom_dns));
+                let b = action_ex(ui, tr().custom_dns, Kind::Tertiary, true, self.use_custom, theme::CONTROL_HEIGHT);
+                if b.clicked() {
+                    self.use_custom = !self.use_custom;
+                }
             });
         });
         if self.use_custom {
-            ui.add_space(4.0);
+            ui.add_space(theme::SPACE_2);
             ui.horizontal(|ui| {
-                ui.label(muted(tr().dns1, 12.5));
+                ui.label(secondary(tr().dns1, theme::SIZE_SECONDARY));
                 ui.add(egui::TextEdit::singleline(&mut self.custom1).font(egui::TextStyle::Monospace).desired_width(170.0));
-                ui.add_space(6.0);
-                ui.label(muted(tr().dns2, 12.5));
+                ui.add_space(theme::SPACE_3);
+                ui.label(secondary(tr().dns2, theme::SIZE_SECONDARY));
                 ui.add(egui::TextEdit::singleline(&mut self.custom2).font(egui::TextStyle::Monospace).desired_width(170.0));
             });
         }
-        ui.add_space(10.0);
+        ui.add_space(theme::SPACE_3);
         self.server_table(ui);
     }
 
     fn server_table(&mut self, ui: &mut egui::Ui) {
-        const ROW_H: f32 = 30.0;
+        const ROW_H: f32 = theme::ROW_HEIGHT;
         let shown = !self.tested_simple;
         let testing = self.testing;
         let best = self.best;
@@ -824,12 +794,12 @@ impl App {
         }
 
         // name, addresses, median, p95, jitter, loss, cold, cdn; location takes the rest.
-        let widths = [34.0, 176.0, 234.0, 62.0, 60.0, 58.0, 52.0, 64.0, 60.0];
+        let widths = [36.0, 160.0, 252.0, 60.0, 58.0, 56.0, 50.0, 60.0, 56.0];
         let fixed: f32 = widths.iter().sum();
         // Leave room for the scroll bar, which floats over the content.
         let table_w = (ui.available_width() - 12.0).max(fixed + 140.0);
         let mut cols = Vec::with_capacity(widths.len() + 1);
-        let mut x = 10.0;
+        let mut x = theme::SPACE_2;
         for w in widths {
             cols.push((x, w));
             x += w;
@@ -837,21 +807,19 @@ impl App {
         cols.push((x, table_w - x - 10.0));
 
         let mut pick: Option<usize> = None;
-        card_frame().inner_margin(0.0).show(ui, |ui| {
+        egui::Frame::none().fill(theme::SURFACE_RAISED).rounding(theme::RADIUS).show(ui, |ui| {
             // Sideways scrolling moves the header with the rows; up and down scrolls only the rows.
             egui::ScrollArea::horizontal().auto_shrink([false, false]).show(ui, |ui| {
                 ui.spacing_mut().item_spacing.y = 0.0;
                 // Header
-                let (head, _) = ui.allocate_exact_size(Vec2::new(table_w, 34.0), Sense::hover());
-                let p = ui.painter();
-                p.rect_filled(head, Rounding { nw: theme::RADIUS, ne: theme::RADIUS, sw: 0.0, se: 0.0 }, theme::RAISED);
-                p.line_segment([head.left_bottom(), head.right_bottom()], Stroke::new(1.0_f32, theme::BORDER));
+                let (head, _) = ui.allocate_exact_size(Vec2::new(table_w, 36.0), Sense::hover());
+                ui.painter().line_segment([head.left_bottom(), head.right_bottom()], Stroke::new(1.0_f32, theme::LINE));
                 let headers: [(&str, String, bool); 10] = [
                     ("", String::new(), false),
                     (tr().col_server, String::new(), false),
                     (tr().col_addresses, String::new(), false),
                     (tr().col_median, fill(tr().col_median_tip, &[&probe::SAMPLES, &probe::WARM_DOMAIN]), true),
-                    ("P95", tr().col_p95_tip.into(), true),
+                    ("p95", tr().col_p95_tip.into(), true),
                     (tr().col_jitter, tr().col_jitter_tip.into(), true),
                     (tr().col_loss, fill(tr().col_loss_tip, &[&probe::TIMEOUT_MS]), true),
                     (tr().col_cold, tr().col_cold_tip.into(), true),
@@ -863,45 +831,33 @@ impl App {
                     if c == 9 {
                         cell.min.x += 14.0;
                     }
-                    cell_text(ui, cell, label, FontId::new(10.5, theme::semibold()), theme::MUTED, *right);
+                    cell_text(ui, cell, label, FontId::proportional(theme::SIZE_HEADER), theme::TEXT_TERTIARY, *right);
                     if !tip.is_empty() {
                         ui.interact(cell, ui.id().with(("head", c)), Sense::hover()).on_hover_text(tip);
                     }
                 }
 
+                ui.add_space(theme::SPACE_1);
                 egui::ScrollArea::vertical().id_source("rows").auto_shrink([false, false]).show(ui, |ui| {
                 ui.spacing_mut().item_spacing.y = 0.0;
+                let reveal = self.reveal(ui.ctx());
                 for (r, row) in rows.iter().enumerate() {
                     let (rect, resp) = ui.allocate_exact_size(Vec2::new(table_w, ROW_H), Sense::click());
                     let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
-                    let bg = if row.selected {
-                        theme::accent_tint(26)
-                    } else if resp.hovered() {
-                        theme::RAISED
-                    } else if r % 2 == 1 {
-                        theme::STRIPE
-                    } else {
-                        theme::PANEL
-                    };
-                    let p = ui.painter();
-                    p.rect_filled(rect, 0.0, bg);
-                    p.line_segment([rect.left_bottom(), rect.right_bottom()], Stroke::new(1.0_f32, theme::DIVIDER));
-                    radio_mark(p, col_rect(rect, cols[0]).center(), 7.0, row.selected);
+                    let radio = col_rect(rect, cols[0]).center() + Vec2::new(4.0, 0.0);
+                    let tag_alpha = paint_choice(ui, &resp, rect.shrink2(Vec2::new(theme::SPACE_1, 1.0)), theme::RADIUS_SMALL, Color32::TRANSPARENT, row.selected, row.fastest.then_some(reveal).flatten(), radio, 7.0);
 
                     let name_cell = col_rect(rect, cols[1]);
-                    let name_font = if row.selected { FontId::new(13.0, theme::semibold()) } else { FontId::proportional(13.0) };
+                    let name_font = if row.selected { FontId::new(theme::SIZE_BODY, theme::semibold()) } else { FontId::proportional(theme::SIZE_BODY) };
                     let name_w = cell_text(ui, name_cell, &row.name, name_font, theme::TEXT, false);
-                    let mut bx = name_cell.left() + name_w + 8.0;
-                    // Badges that don't fit beside the name are left out; the header line also shows the DNS in use.
-                    for (on, text, fg, bg) in [
-                        (row.fastest, tr().fastest_badge, Color32::WHITE, theme::PRIMARY),
-                        (row.in_use, tr().in_use_badge, theme::MUTED, theme::CONTROL),
-                    ] {
-                        if on && bx + badge_width(ui, text) <= name_cell.right() - 8.0 {
-                            bx += badge(ui, Pos2::new(bx, rect.center().y), text, fg, bg) + 4.0;
+                    let mut bx = name_cell.left() + name_w + theme::SPACE_2;
+                    // Labels that don't fit beside the name are left out; the header also shows the DNS in use.
+                    for (on, text, color) in [(row.fastest, tr().fastest_badge, theme::ACCENT_TEXT.gamma_multiply(tag_alpha)), (row.in_use, tr().in_use_badge, theme::TEXT_TERTIARY)] {
+                        if on && bx + tag_width(ui, text) <= name_cell.right() - theme::SPACE_2 {
+                            bx += tag(ui, Pos2::new(bx, rect.center().y), text, color) + theme::SPACE_2;
                         }
                     }
-                    cell_text(ui, col_rect(rect, cols[2]), &row.ips, FontId::monospace(12.0), theme::MUTED, false);
+                    cell_text(ui, col_rect(rect, cols[2]), &row.ips, FontId::monospace(theme::SIZE_MONO_TABLE), theme::TEXT_SECONDARY, false);
                     self.result_cells(ui, rect, &cols, row.result.as_ref(), row.pending, r);
 
                     resp.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::RadioButton, true, row.selected, &row.name));
@@ -929,38 +885,40 @@ impl App {
     }
 
     fn result_cells(&self, ui: &mut egui::Ui, rect: Rect, cols: &[(f32, f32)], r: Option<&probe::Probe>, pending: bool, row: usize) {
-        let mono_font = FontId::monospace(12.5);
+        let mono_font = FontId::monospace(theme::SIZE_MONO);
+        let shown = fade(ui.ctx(), ui.id().with(("result", row)), r.is_some(), theme::MOTION);
         let Some(r) = r else {
             let mark = if pending { "…" } else { "–" };
+            let color = if pending { theme::TEXT_TERTIARY.gamma_multiply(breathe(ui.ctx())) } else { theme::TEXT_TERTIARY };
             for &col in &cols[3..=8] {
-                cell_text(ui, col_rect(rect, col), mark, mono_font.clone(), theme::FAINT, true);
+                cell_text(ui, col_rect(rect, col), mark, mono_font.clone(), color, true);
             }
             let loc = col_rect(rect, cols[9]);
-            cell_text(ui, Rect::from_min_max(Pos2::new(loc.left() + 14.0, loc.top()), loc.right_bottom()), mark, mono_font, theme::FAINT, false);
+            cell_text(ui, Rect::from_min_max(Pos2::new(loc.left() + 14.0, loc.top()), loc.right_bottom()), mark, mono_font, color, false);
             return;
         };
         let ms = |v: Option<u32>, slow: u32| match v {
-            Some(v) => (format!("{v} ms"), if v >= slow { theme::WARN } else { theme::TEXT }),
-            None => ("–".to_string(), theme::FAINT),
+            Some(v) => (format!("{v} ms"), if v >= slow { theme::WARN } else { theme::TEXT_SECONDARY }),
+            None => ("–".to_string(), theme::TEXT_TERTIARY),
         };
         let loss = r.loss_pct();
         let loss_color = if loss >= 20 {
-            theme::ERROR
+            theme::DANGER
         } else if loss >= 10 {
             theme::WARN
         } else {
-            theme::MUTED
+            theme::TEXT_SECONDARY
         };
         let cells = [
             ms(r.median(), 100),
             ms(r.p95(), 100),
-            (r.jitter().map(|v| format!("{v} ms")).unwrap_or("–".into()), theme::MUTED),
+            (r.jitter().map(|v| format!("{v} ms")).unwrap_or("–".into()), theme::TEXT_SECONDARY),
             (format!("{loss}%"), loss_color),
             ms(r.cold_median(), 150),
             ms(r.cdn, 80),
         ];
         for (k, (text, color)) in cells.iter().enumerate() {
-            cell_text(ui, col_rect(rect, cols[3 + k]), text, mono_font.clone(), *color, true);
+            cell_text(ui, col_rect(rect, cols[3 + k]), text, mono_font.clone(), color.gamma_multiply(shown), true);
         }
 
         let id = ui.id().with(("cell", row));
@@ -992,10 +950,10 @@ impl App {
         let loc_cell = col_rect(rect, cols[9]);
         let text_cell = Rect::from_min_max(Pos2::new(loc_cell.left() + 14.0, loc_cell.top()), loc_cell.right_bottom());
         let (label, color) = match r.place() {
-            Some(p) => (p, theme::MUTED),
-            None => (tr().unknown.to_string(), theme::FAINT),
+            Some(p) => (p, theme::TEXT_SECONDARY),
+            None => (tr().unknown.to_string(), theme::TEXT_TERTIARY),
         };
-        cell_text(ui, text_cell, &label, FontId::proportional(12.5), color, false);
+        cell_text(ui, text_cell, &label, FontId::proportional(theme::SIZE_SECONDARY), color.gamma_multiply(shown), false);
         if hover.is_empty() {
             hover.push(tr().unknown_tip.into());
         }
@@ -1003,50 +961,160 @@ impl App {
     }
 }
 
-fn card_frame() -> egui::Frame {
-    egui::Frame::none().fill(theme::PANEL).stroke(Stroke::new(1.0_f32, theme::BORDER)).rounding(theme::RADIUS)
+#[derive(Clone, Copy, PartialEq)]
+enum Kind {
+    Primary,
+    Secondary,
+    Tertiary,
 }
 
-fn primary_button(text: &str) -> egui::Button<'static> {
-    egui::Button::new(bold(text, 14.0).color(Color32::WHITE))
-        .fill(theme::PRIMARY)
-        .stroke(Stroke::NONE)
-        .min_size(Vec2::new(140.0, 38.0))
+fn ease_out(t: f32) -> f32 {
+    1.0 - (1.0 - t).powi(3)
 }
 
-fn quiet_button(text: &str) -> egui::Button<'static> {
-    egui::Button::new(egui::RichText::new(text).size(13.5).color(theme::TEXT))
-        .fill(Color32::TRANSPARENT)
-        .stroke(Stroke::NONE)
-        .min_size(Vec2::new(0.0, 38.0))
+fn fade(ctx: &egui::Context, id: egui::Id, on: bool, secs: f32) -> f32 {
+    ease_out(ctx.animate_bool_with_time(id, on, theme::motion(secs)))
 }
 
-/// A row of mutually exclusive choices drawn as one pill.
+/// Eases toward `target` whenever it changes, starting from where the value is now.
+fn glide(ctx: &egui::Context, id: egui::Id, target: f32, secs: f32) -> f32 {
+    let now = ctx.input(|i| i.time);
+    let (from, to, start) = ctx.data(|d| d.get_temp::<(f32, f32, f64)>(id)).unwrap_or((target, target, now));
+    let at = |start: f64| ((now - start) as f32 / theme::motion(secs)).clamp(0.0, 1.0);
+    let current = from + (to - from) * ease_out(at(start));
+    let (from, start) = if to == target { (from, start) } else { (current, now) };
+    ctx.data_mut(|d| d.insert_temp(id, (from, target, start)));
+    let t = at(start);
+    if t < 1.0 {
+        ctx.request_repaint();
+    }
+    from + (target - from) * ease_out(t)
+}
+
+/// Opacity for placeholders while a test runs: a slow, shallow pulse.
+fn breathe(ctx: &egui::Context) -> f32 {
+    if theme::reduced_motion() {
+        return 0.7;
+    }
+    ctx.request_repaint();
+    let phase = (ctx.input(|i| i.time) * std::f64::consts::TAU / 1.6).sin() as f32;
+    0.55 + 0.3 * phase
+}
+
+fn action(ui: &mut egui::Ui, label: &str, kind: Kind, enabled: bool) -> egui::Response {
+    action_ex(ui, label, kind, enabled, false, theme::BUTTON_HEIGHT)
+}
+
+fn action_ex(ui: &mut egui::Ui, label: &str, kind: Kind, enabled: bool, selected: bool, height: f32) -> egui::Response {
+    let font = if kind == Kind::Primary { FontId::new(theme::SIZE_BODY, theme::semibold()) } else { FontId::proportional(theme::SIZE_BODY) };
+    let galley = ui.painter().layout_no_wrap(label.to_string(), font, theme::TEXT);
+    let pad = if label.chars().count() == 1 { 0.0 } else { theme::SPACE_3 + 2.0 };
+    let min_w = if kind == Kind::Primary { 128.0 } else { height };
+    let size = Vec2::new((galley.size().x + 2.0 * pad).max(min_w), height);
+    let (rect, resp) = ui.allocate_exact_size(size, if enabled { Sense::click() } else { Sense::hover() });
+    let ctx = ui.ctx().clone();
+    let hover = fade(&ctx, resp.id.with("hover"), enabled && resp.hovered(), theme::MOTION_FAST);
+    let on = fade(&ctx, resp.id.with("on"), selected, theme::MOTION);
+    let (rest, over, down, ink, ink_over) = match kind {
+        Kind::Primary => (theme::ACCENT, theme::ACCENT_HOVER, theme::ACCENT_PRESSED, theme::ON_ACCENT, theme::ON_ACCENT),
+        Kind::Secondary => (theme::SURFACE_HOVER, theme::LINE, theme::SURFACE_SELECTED, theme::TEXT, theme::TEXT),
+        Kind::Tertiary => (Color32::TRANSPARENT, theme::SURFACE_HOVER, theme::SURFACE_SELECTED, theme::TEXT_SECONDARY, theme::TEXT),
+    };
+    let mut fill = rest.lerp_to_gamma(over, hover).lerp_to_gamma(theme::SURFACE_SELECTED, on);
+    if enabled && resp.is_pointer_button_down_on() {
+        fill = down;
+    }
+    let alpha = if enabled { 1.0 } else { 0.4 };
+    let p = ui.painter();
+    p.rect_filled(rect, theme::RADIUS_SMALL, fill.gamma_multiply(alpha));
+    if resp.has_focus() {
+        p.rect_stroke(rect.expand(2.0), theme::RADIUS_SMALL + 2.0, Stroke::new(1.5_f32, theme::ACCENT_TEXT));
+    }
+    let ink = ink.lerp_to_gamma(ink_over, hover.max(on)).gamma_multiply(alpha);
+    p.galley(rect.center() - galley.size() / 2.0, galley, ink);
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, enabled, label));
+    if enabled {
+        resp.on_hover_cursor(egui::CursorIcon::PointingHand)
+    } else {
+        resp
+    }
+}
+
+/// Background, radio and one-time highlight for a selectable server. Returns the opacity for its "Fastest" label.
+#[allow(clippy::too_many_arguments)]
+fn paint_choice(ui: &egui::Ui, resp: &egui::Response, bg: Rect, rounding: f32, rest: Color32, selected: bool, reveal: Option<f32>, radio: Pos2, r: f32) -> f32 {
+    let ctx = ui.ctx();
+    let hover = fade(ctx, resp.id.with("hover"), resp.hovered(), theme::MOTION_FAST);
+    let on = fade(ctx, resp.id.with("on"), selected, theme::MOTION);
+    let p = ui.painter();
+    p.rect_filled(bg, rounding, rest.lerp_to_gamma(theme::SURFACE_HOVER, hover).lerp_to_gamma(theme::SURFACE_SELECTED, on));
+    radio_mark(p, radio, r, on);
+    let Some(t) = reveal else { return 1.0 };
+    let fall = 1.0 - ease_out(t);
+    p.rect_filled(bg, rounding, theme::ACCENT_TEXT.gamma_multiply(0.10 * fall));
+    p.circle_stroke(radio, r + 14.0 * ease_out(t), Stroke::new(1.2_f32, theme::ACCENT_TEXT.gamma_multiply(0.6 * fall)));
+    ease_out((t * 4.0).min(1.0))
+}
+
+/// A row of mutually exclusive choices; the selection slides between them.
 fn segmented<T: PartialEq + Copy>(ui: &mut egui::Ui, value: &mut T, options: &[(T, &str)]) {
-    card_frame().inner_margin(3.0).show(ui, |ui| {
-        ui.spacing_mut().item_spacing.x = 2.0;
-        ui.horizontal(|ui| {
-            for (v, label) in options {
-                let on = *value == *v;
-                let text = if on { bold(*label, 13.0) } else { egui::RichText::new(*label).size(13.0).color(theme::MUTED) };
-                let b = egui::Button::new(text)
-                    .fill(if on { theme::BORDER } else { Color32::TRANSPARENT })
-                    .stroke(Stroke::NONE)
-                    .min_size(Vec2::new(0.0, 28.0));
-                let resp = ui.add(b);
-                resp.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, true, on, *label));
-                if resp.clicked() {
-                    *value = *v;
-                }
-            }
-        });
-    });
+    const H: f32 = 28.0;
+    const INSET: f32 = 2.0;
+    let font = FontId::proportional(theme::SIZE_SECONDARY);
+    let parts: Vec<_> = options
+        .iter()
+        .map(|(_, label)| {
+            let (name, count) = label.rsplit_once("  ").map_or((*label, None), |(n, c)| (n, Some(c)));
+            let name = ui.painter().layout_no_wrap(name.to_string(), font.clone(), theme::TEXT);
+            let count = count.map(|c| ui.painter().layout_no_wrap(c.to_string(), font.clone(), theme::TEXT_TERTIARY));
+            let w = name.size().x + count.as_ref().map_or(0.0, |c| 6.0 + c.size().x) + 2.0 * theme::SPACE_3;
+            (name, count, w)
+        })
+        .collect();
+    let total = parts.iter().map(|p| p.2).sum::<f32>() + 2.0 * INSET;
+    let (outer, outer_resp) = ui.allocate_exact_size(Vec2::new(total, H + 2.0 * INSET), Sense::hover());
+    let id = outer_resp.id;
+    let mut x = outer.left() + INSET;
+    let mut cells = Vec::with_capacity(parts.len());
+    for (i, (v, label)) in options.iter().enumerate() {
+        let rect = Rect::from_min_size(Pos2::new(x, outer.top() + INSET), Vec2::new(parts[i].2, H));
+        x += parts[i].2;
+        let resp = ui.interact(rect, id.with(i), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
+        if resp.clicked() {
+            *value = *v;
+        }
+        cells.push((rect, resp, *label));
+    }
+    let sel = options.iter().position(|(v, _)| *v == *value).unwrap_or(0);
+    let ctx = ui.ctx().clone();
+    let left = glide(&ctx, id.with("left"), cells[sel].0.left(), theme::MOTION);
+    let width = glide(&ctx, id.with("width"), cells[sel].0.width(), theme::MOTION);
+    let p = ui.painter();
+    p.rect_filled(outer, theme::RADIUS, theme::SURFACE_RAISED);
+    p.rect_filled(Rect::from_min_size(Pos2::new(left, outer.top() + INSET), Vec2::new(width, H)), theme::RADIUS_SMALL, theme::SURFACE_SELECTED);
+    for (i, ((rect, resp, label), (name, count, _))) in cells.iter().zip(parts).enumerate() {
+        let on = i == sel;
+        let hover = fade(&ctx, resp.id.with("hover"), resp.hovered() && !on, theme::MOTION_FAST);
+        let lit = fade(&ctx, resp.id.with("on"), on, theme::MOTION);
+        let ink = theme::TEXT_SECONDARY.lerp_to_gamma(theme::TEXT, lit.max(hover * 0.6));
+        if resp.has_focus() {
+            p.rect_stroke(rect.expand(1.0), theme::RADIUS_SMALL, Stroke::new(1.5_f32, theme::ACCENT_TEXT));
+        }
+        let mut tx = rect.left() + theme::SPACE_3;
+        let y = rect.center().y - name.size().y / 2.0;
+        let name_w = name.size().x;
+        p.galley(Pos2::new(tx, y), name, ink);
+        tx += name_w + 6.0;
+        if let Some(c) = count {
+            p.galley(Pos2::new(tx, y), c, theme::TEXT_TERTIARY);
+        }
+        resp.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, true, on, *label));
+    }
 }
 
-/// An on/off switch with a label; returns the response so callers can check `changed()`.
 fn toggle(ui: &mut egui::Ui, on: &mut bool, label: &str) -> egui::Response {
     let size = Vec2::new(32.0, 18.0);
-    let text = egui::WidgetText::from(egui::RichText::new(label).size(13.5).color(theme::TEXT));
+    let text = egui::WidgetText::from(egui::RichText::new(label).size(theme::SIZE_BODY).color(theme::TEXT_SECONDARY));
     let galley = text.into_galley(ui, Some(egui::TextWrapMode::Extend), f32::INFINITY, egui::TextStyle::Body);
     let total = Vec2::new(size.x + 8.0 + galley.size().x, size.y.max(galley.size().y));
     let (rect, mut resp) = ui.allocate_exact_size(total, Sense::click());
@@ -1057,11 +1125,14 @@ fn toggle(ui: &mut egui::Ui, on: &mut bool, label: &str) -> egui::Response {
     let t = ui.ctx().animate_bool_responsive(resp.id, *on);
     let track = Rect::from_min_size(Pos2::new(rect.left(), rect.center().y - size.y / 2.0), size);
     let p = ui.painter();
-    let fill = theme::BORDER.lerp_to_gamma(theme::PRIMARY, t);
+    let fill = theme::LINE.lerp_to_gamma(theme::ACCENT, t);
     p.rect_filled(track, Rounding::same(size.y / 2.0), fill);
     let knob_x = egui::lerp(track.left() + 9.0..=track.right() - 9.0, t);
-    p.circle_filled(Pos2::new(knob_x, track.center().y), 7.0, if *on { Color32::WHITE } else { theme::MUTED });
-    p.galley(Pos2::new(track.right() + 8.0, rect.center().y - galley.size().y / 2.0), galley, theme::TEXT);
+    p.circle_filled(Pos2::new(knob_x, track.center().y), 7.0, theme::TEXT_SECONDARY.lerp_to_gamma(theme::ON_ACCENT, t));
+    if resp.has_focus() {
+        p.rect_stroke(track.expand(2.0), Rounding::same(size.y / 2.0 + 2.0), Stroke::new(1.5_f32, theme::ACCENT_TEXT));
+    }
+    p.galley(Pos2::new(track.right() + 8.0, rect.center().y - galley.size().y / 2.0), galley, theme::TEXT_SECONDARY);
     resp.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::Checkbox, true, *on, label));
     resp.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
@@ -1072,40 +1143,38 @@ fn status_icon(ui: &mut egui::Ui, tone: Tone) {
     let c = rect.center();
     match tone {
         Tone::Ok => {
-            let s = Stroke::new(2.0_f32, theme::ACCENT);
+            let s = Stroke::new(1.6_f32, theme::ACCENT_TEXT);
             p.line_segment([c + Vec2::new(-5.0, 0.0), c + Vec2::new(-1.5, 3.5)], s);
             p.line_segment([c + Vec2::new(-1.5, 3.5), c + Vec2::new(5.0, -4.0)], s);
         }
         Tone::Err => {
-            p.circle_stroke(c, 6.0, Stroke::new(1.6_f32, theme::ERROR));
-            p.line_segment([c + Vec2::new(0.0, -3.0), c + Vec2::new(0.0, 1.0)], Stroke::new(1.6_f32, theme::ERROR));
-            p.circle_filled(c + Vec2::new(0.0, 3.2), 0.9, theme::ERROR);
+            p.circle_stroke(c, 6.0, Stroke::new(1.6_f32, theme::DANGER));
+            p.line_segment([c + Vec2::new(0.0, -3.0), c + Vec2::new(0.0, 1.0)], Stroke::new(1.6_f32, theme::DANGER));
+            p.circle_filled(c + Vec2::new(0.0, 3.2), 0.9, theme::DANGER);
         }
         Tone::Info => {
-            p.circle_filled(c, 3.5, theme::MUTED);
+            p.circle_filled(c, 3.0, theme::TEXT_TERTIARY);
         }
     }
 }
 
-fn radio_mark(p: &egui::Painter, c: Pos2, r: f32, on: bool) {
-    p.circle_stroke(c, r, Stroke::new(1.5_f32, if on { theme::ACCENT } else { theme::FAINT }));
-    if on {
-        p.circle_filled(c, r * 0.5, theme::ACCENT);
+fn radio_mark(p: &egui::Painter, c: Pos2, r: f32, on: f32) {
+    p.circle_stroke(c, r, Stroke::new(1.5_f32, theme::TEXT_TERTIARY.lerp_to_gamma(theme::ACCENT_TEXT, on)));
+    if on > 0.0 {
+        p.circle_filled(c, r * 0.5 * on, theme::ACCENT_TEXT);
     }
 }
 
-/// Draws a small pill with its left edge at `left`, vertically centered. Returns its width.
-fn badge(ui: &egui::Ui, left: Pos2, text: &str, fg: Color32, bg: Color32) -> f32 {
-    let g = ui.painter().layout_no_wrap(text.to_string(), FontId::new(10.0, theme::semibold()), fg);
-    let rect = Rect::from_min_size(Pos2::new(left.x, left.y - 9.0), Vec2::new(g.size().x + 14.0, 18.0));
-    let p = ui.painter();
-    p.rect_filled(rect, Rounding::same(9.0), bg);
-    p.galley(Pos2::new(rect.left() + 7.0, rect.center().y - g.size().y / 2.0), g, fg);
-    rect.width()
+/// A short status word beside a server name, vertically centered on `left`. Returns its width.
+fn tag(ui: &egui::Ui, left: Pos2, text: &str, color: Color32) -> f32 {
+    let g = ui.painter().layout_no_wrap(text.to_string(), FontId::proportional(theme::SIZE_HEADER), color);
+    let w = g.size().x;
+    ui.painter().galley(Pos2::new(left.x, left.y - g.size().y / 2.0), g, color);
+    w
 }
 
-fn badge_width(ui: &egui::Ui, text: &str) -> f32 {
-    ui.painter().layout_no_wrap(text.to_string(), FontId::new(10.0, theme::semibold()), theme::TEXT).size().x + 14.0
+fn tag_width(ui: &egui::Ui, text: &str) -> f32 {
+    ui.painter().layout_no_wrap(text.to_string(), FontId::proportional(theme::SIZE_HEADER), theme::TEXT).size().x
 }
 
 fn col_rect(row: Rect, (x, w): (f32, f32)) -> Rect {
@@ -1133,57 +1202,36 @@ struct CardRow<'a> {
     metric: Option<(String, String)>,
 }
 
-fn dns_card(ui: &mut egui::Ui, row: &CardRow) -> egui::Response {
+fn dns_card(ui: &mut egui::Ui, row: &CardRow, reveal: Option<f32>) -> egui::Response {
     // Leave room for the scroll bar, which floats over the content.
     let w = ui.available_width() - 12.0;
-    let (rect, resp) = ui.allocate_exact_size(Vec2::new(w, 52.0), Sense::click());
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(w, theme::CARD_HEIGHT), Sense::click());
     let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
+    let tag_alpha = paint_choice(ui, &resp, rect, theme::RADIUS, theme::SURFACE_RAISED, row.selected, row.fastest.then_some(reveal).flatten(), Pos2::new(rect.left() + 24.0, rect.center().y), 8.0);
     let p = ui.painter();
-    let (bg, stroke) = if row.selected {
-        (theme::accent_tint(20), Stroke::new(1.5_f32, theme::ACCENT))
-    } else if resp.hovered() {
-        (theme::RAISED, Stroke::new(1.0_f32, Color32::from_rgb(0x48, 0x4f, 0x58)))
-    } else {
-        (theme::PANEL, Stroke::new(1.0_f32, theme::BORDER))
-    };
-    p.rect_filled(rect, Rounding::same(theme::RADIUS), bg);
-    p.rect_stroke(rect.shrink(0.5), Rounding::same(theme::RADIUS), stroke);
-    radio_mark(p, Pos2::new(rect.left() + 22.0, rect.center().y), 8.0, row.selected);
 
-    let x = rect.left() + 42.0;
-    let name = p.layout_no_wrap(row.name.to_string(), FontId::new(14.0, theme::semibold()), theme::TEXT);
-    let name_w = name.size().x;
-    let top = rect.top() + 8.0;
+    let x = rect.left() + 48.0;
+    let top = rect.top() + 10.0;
+    let name = p.layout_no_wrap(row.name.to_string(), FontId::new(theme::SIZE_BODY, theme::semibold()), theme::TEXT);
+    let mut tx = x + name.size().x + theme::SPACE_2;
     p.galley(Pos2::new(x, top), name, theme::TEXT);
+    let line_y = top + 9.0;
     if !row.tag.is_empty() {
-        let tag = p.layout_no_wrap(row.tag.to_string(), FontId::proportional(12.5), theme::MUTED);
-        p.galley(Pos2::new(x + name_w + 8.0, top + 1.5), tag, theme::MUTED);
+        tx += tag(ui, Pos2::new(tx, line_y), row.tag, theme::TEXT_TERTIARY) + theme::SPACE_3;
     }
-    p.text(Pos2::new(x, rect.bottom() - 9.0), Align2::LEFT_BOTTOM, &row.ips, FontId::monospace(12.0), theme::MUTED);
+    for (on, text, color) in [(row.fastest, tr().fastest_badge, theme::ACCENT_TEXT.gamma_multiply(tag_alpha)), (row.in_use, tr().in_use_badge, theme::TEXT_TERTIARY)] {
+        if on {
+            tx += tag(ui, Pos2::new(tx, line_y), text, color) + theme::SPACE_3;
+        }
+    }
+    p.text(Pos2::new(x, rect.bottom() - 10.0), Align2::LEFT_BOTTOM, &row.ips, FontId::monospace(theme::SIZE_MONO), theme::TEXT_SECONDARY);
 
-    let mut right = rect.right() - 14.0;
     if let Some((main, sub)) = &row.metric {
-        let main_g = p.layout_no_wrap(main.clone(), FontId::monospace(15.0), theme::TEXT);
-        let sub_g = p.layout_no_wrap(sub.clone(), FontId::monospace(11.0), theme::MUTED);
-        let block = main_g.size().x.max(sub_g.size().x);
-        p.galley(Pos2::new(right - main_g.size().x, rect.top() + 7.0), main_g, theme::TEXT);
-        p.galley(Pos2::new(right - sub_g.size().x, rect.bottom() - 8.0 - sub_g.size().y), sub_g, theme::MUTED);
-        right -= block + 12.0;
-    }
-    let mut badges = Vec::new();
-    if row.fastest {
-        badges.push((tr().fastest_badge, Color32::WHITE, theme::PRIMARY));
-    }
-    if row.in_use {
-        badges.push((tr().in_use_badge, theme::MUTED, theme::CONTROL));
-    }
-    for (text, fg, bg) in badges {
-        let g = p.layout_no_wrap(text.to_string(), FontId::new(10.0, theme::semibold()), fg);
-        let bw = g.size().x + 14.0;
-        let b = Rect::from_min_size(Pos2::new(right - bw, rect.center().y - 9.0), Vec2::new(bw, 18.0));
-        p.rect_filled(b, Rounding::same(9.0), bg);
-        p.galley(Pos2::new(b.left() + 7.0, b.center().y - g.size().y / 2.0), g, fg);
-        right -= bw + 6.0;
+        let right = rect.right() - theme::SPACE_4;
+        let main_g = p.layout_no_wrap(main.clone(), FontId::monospace(theme::SIZE_FIGURE), theme::TEXT);
+        let sub_g = p.layout_no_wrap(sub.clone(), FontId::monospace(11.5), theme::TEXT_SECONDARY);
+        p.galley(Pos2::new(right - main_g.size().x, rect.top() + 8.0), main_g, theme::TEXT);
+        p.galley(Pos2::new(right - sub_g.size().x, rect.bottom() - 9.0 - sub_g.size().y), sub_g, theme::TEXT_SECONDARY);
     }
     resp.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::RadioButton, true, row.selected, row.name));
     resp
@@ -1272,7 +1320,7 @@ fn main() -> eframe::Result<()> {
     }
 
     let mut viewport = egui::ViewportBuilder::default()
-        .with_inner_size([1000.0, 700.0])
+        .with_inner_size([1000.0, 720.0])
         .with_min_inner_size([560.0, 500.0])
         .with_title("DNS Switcher");
     if let Some(icon) = window_icon() {
